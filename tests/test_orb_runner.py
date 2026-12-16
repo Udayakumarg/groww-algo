@@ -86,7 +86,7 @@ def test_select_atm_and_1_step_itm_option_contracts() -> None:
     assert itm_pe.strike_price == 24200.0
 
 
-def test_paper_mode_never_calls_live_sdk_place_order() -> None:
+def test_paper_mode_never_calls_live_sdk_place_order(tmp_path: Path) -> None:
     class GuardClient:
         def __init__(self, _token: str) -> None:
             self.place_order_called = False
@@ -98,7 +98,7 @@ def test_paper_mode_never_calls_live_sdk_place_order() -> None:
             self.place_order_called = True
             raise AssertionError("place_order must NOT be called when enable_live_orders=False")
 
-    settings = Settings(_env_file=None, enable_live_orders=False)
+    settings = Settings(_env_file=None, enable_live_orders=False, data_dir=str(tmp_path))
     broker = GrowwBrokerClient(settings, client_factory=GuardClient)
     contract = OptionContract(
         trading_symbol="NIFTY26D2224150CE",
@@ -243,7 +243,7 @@ def test_multi_strategy_fastapi_routes(tmp_path: Path) -> None:
     assert r_404.status_code == 404
 
 
-def test_round_to_tick_and_live_sl_order_payload_never_retries() -> None:
+def test_round_to_tick_and_live_sl_order_payload_never_retries(tmp_path: Path) -> None:
     assert round_to_tick(271.32, 0.05) == 271.3
     assert round_to_tick(271.33, 0.05) == 271.35
     assert round_to_tick(0.01, 0.05) == 0.05
@@ -266,6 +266,7 @@ def test_round_to_tick_and_live_sl_order_payload_never_retries() -> None:
     settings = Settings(
         _env_file=None,
         enable_live_orders=True,
+        data_dir=str(tmp_path),
         groww_auth_mode="api_key",
         groww_api_key="k",
         groww_api_secret="s",
