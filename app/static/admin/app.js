@@ -1,36 +1,15 @@
 (() => {
     "use strict";
 
-    /* ======================================================================
-       1. CONSTANTS & DEFAULT DOMAIN MODEL (groww-algo Multi-Strategy Engine)
-       ====================================================================== */
-    const STORAGE_KEY = "groww_algo_admin_portal_v1";
+    const STORAGE_KEY = "groww_algo_admin_portal_v2";
     const SUPPORTED_INDICES = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX"];
-    const INDEX_LOT_HINTS = {
-        NIFTY: 65,
-        BANKNIFTY: 30,
-        FINNIFTY: 65,
-        MIDCPNIFTY: 120,
-        SENSEX: 20,
-    };
+    const INDEX_LOT_HINTS = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 65, MIDCPNIFTY: 120, SENSEX: 20 };
 
-    const VIEW_META = {
-        overview: {
-            title: "Overview Dashboard",
-            subtitle: "Multi-strategy Index Options control center (Asia/Kolkata IST)",
-        },
-        flags: {
-            title: "Strategies & Feature Flags",
-            subtitle: "Activate/deactivate strategies and control ORB safety guardrails",
-        },
-        config: {
-            title: "System Configuration",
-            subtitle: "Configure per-strategy lots, index, ORB windows, SL/TP, and runtime rules",
-        },
-        inspector: {
-            title: "Audit Logs & JSON Inspector",
-            subtitle: "Inspect, copy, export, or import config/strategies.json and review change history",
-        },
+    const VIEW_TITLES = {
+        overview: "Overview",
+        flags: "Strategies & Flags",
+        config: "Configuration",
+        inspector: "JSON & Audit",
     };
 
     const DEFAULT_STRATEGIES = [
@@ -45,21 +24,11 @@
             lot_size_override: null,
             strike_offset: 0,
             params: {
-                window_minutes: 15,
-                entry_cutoff: "14:30",
-                square_off_time: "15:15",
-                candle_interval_min: 5,
-                entry_mode: "candle_close",
-                buffer_pct: 0.0005,
-                volume_multiplier: 1.5,
-                min_range_pct: 0.2,
-                max_range_pct: 1.5,
-                sl_mode: "range",
-                option_sl_pct: 20.0,
-                risk_reward: 2.0,
-                enable_trailing_sl: true,
-                max_trades_per_day: 2,
-                daily_max_loss: -2000.0,
+                window_minutes: 15, entry_cutoff: "14:30", square_off_time: "15:15",
+                candle_interval_min: 5, entry_mode: "candle_close", buffer_pct: 0.0005,
+                volume_multiplier: 1.5, min_range_pct: 0.2, max_range_pct: 1.5,
+                sl_mode: "range", option_sl_pct: 20.0, risk_reward: 2.0,
+                enable_trailing_sl: true, max_trades_per_day: 2, daily_max_loss: -2000.0,
             },
         },
         {
@@ -73,21 +42,11 @@
             lot_size_override: null,
             strike_offset: 0,
             params: {
-                window_minutes: 15,
-                entry_cutoff: "14:30",
-                square_off_time: "15:15",
-                candle_interval_min: 5,
-                entry_mode: "candle_close",
-                buffer_pct: 0.0005,
-                volume_multiplier: 1.5,
-                min_range_pct: 0.2,
-                max_range_pct: 1.5,
-                sl_mode: "range",
-                option_sl_pct: 20.0,
-                risk_reward: 2.0,
-                enable_trailing_sl: true,
-                max_trades_per_day: 2,
-                daily_max_loss: -3000.0,
+                window_minutes: 15, entry_cutoff: "14:30", square_off_time: "15:15",
+                candle_interval_min: 5, entry_mode: "candle_close", buffer_pct: 0.0005,
+                volume_multiplier: 1.5, min_range_pct: 0.2, max_range_pct: 1.5,
+                sl_mode: "range", option_sl_pct: 20.0, risk_reward: 2.0,
+                enable_trailing_sl: true, max_trades_per_day: 2, daily_max_loss: -3000.0,
             },
         },
         {
@@ -101,567 +60,295 @@
             lot_size_override: null,
             strike_offset: 0,
             params: {
-                window_minutes: 15,
-                entry_cutoff: "14:30",
-                square_off_time: "15:15",
-                candle_interval_min: 5,
-                entry_mode: "candle_close",
-                buffer_pct: 0.0005,
-                volume_multiplier: 1.5,
-                min_range_pct: 0.2,
-                max_range_pct: 1.5,
-                sl_mode: "range",
-                option_sl_pct: 20.0,
-                risk_reward: 2.0,
-                enable_trailing_sl: true,
-                max_trades_per_day: 2,
-                daily_max_loss: -2500.0,
+                window_minutes: 15, entry_cutoff: "14:30", square_off_time: "15:15",
+                candle_interval_min: 5, entry_mode: "candle_close", buffer_pct: 0.0005,
+                volume_multiplier: 1.5, min_range_pct: 0.2, max_range_pct: 1.5,
+                sl_mode: "range", option_sl_pct: 20.0, risk_reward: 2.0,
+                enable_trailing_sl: true, max_trades_per_day: 2, daily_max_loss: -2500.0,
             },
         },
     ];
 
-    const DEFAULT_FEATURE_FLAGS = [
-        {
-            key: "trailing_sl_breakeven",
-            name: "1:1 Breakeven Trailing Stop-Loss",
-            category: "Risk Engine",
-            envTag: "CORE",
-            enabled: true,
-            description: "Automatically shifts option & spot stop-loss to entry cost once 1:1 Risk-to-Reward is reached.",
-            warning: "Disabling removes automated breakeven protection on winning breakouts.",
-        },
-        {
-            key: "opening_range_filter",
-            name: "Opening Range Width Filter (0.2% – 1.5%)",
-            category: "Signal Quality",
-            envTag: "CORE",
-            enabled: true,
-            description: "Skips trading sessions with exhausted wide opening gaps (>1.5%) or low-volatility chop (<0.2%).",
-            warning: "Disabling allows entries on high-whipsaw gap days.",
-        },
-        {
-            key: "volume_confirmation",
-            name: "1.5x ORB Volume Confirmation",
-            category: "Signal Quality",
-            envTag: "CORE",
-            enabled: true,
-            description: "Requires breakout candle volume > 1.5x average ORB volume (auto-bypassed if spot feed reports 0 volume).",
-            warning: "Disabling accepts low-conviction breakouts without volume expansion.",
-        },
-        {
-            key: "broker_side_sl_order",
-            name: "Exchange-Side SL-M Protective Order",
-            category: "Execution Safety",
-            envTag: "PROD",
-            enabled: true,
-            description: "Places a matching SL-M order immediately after entry to protect against VPS or network outages.",
-            warning: "Dependency warning: Without broker-side SL-M, positions rely solely on polling ticks.",
-        },
-        {
-            key: "hard_1515_square_off",
-            name: "Hard 15:15 IST Intraday Square-Off",
-            category: "Execution Safety",
-            envTag: "PROD",
-            enabled: true,
-            description: "Cancels open SL orders and squares off MIS positions at 15:15 IST before Groww's 15:20 auto-square-off.",
-            warning: "Critical warning: Disabling risks broker auto-square-off penalties at 15:20 IST.",
-        },
+    const DEFAULT_FLAGS = [
+        { key: "trailing_sl_breakeven", name: "1:1 Breakeven Trailing SL", cat: "Risk", tag: "CORE", enabled: true, desc: "Moves SL to entry cost once 1:1 R:R is reached.", warn: "Winning breakouts will not auto-trail to breakeven." },
+        { key: "opening_range_filter", name: "Range Width Filter (0.2%–1.5%)", cat: "Signal", tag: "CORE", enabled: true, desc: "Skips exhausted wide gaps (>1.5%) and narrow chop (<0.2%).", warn: "Allows entries on choppy or gap-exhausted opens." },
+        { key: "volume_confirmation", name: "1.5x ORB Volume Filter", cat: "Signal", tag: "CORE", enabled: true, desc: "Requires 1.5x ORB volume (auto-bypassed when index spot reports 0 volume).", warn: "Accepts breakouts without volume expansion." },
+        { key: "broker_side_sl_order", name: "Exchange SL-M Protection", cat: "Safety", tag: "PROD", enabled: true, desc: "Places broker-side SL-M immediately after option entry.", warn: "Positions rely only on polling ticks if VPS drops." },
+        { key: "hard_1515_square_off", name: "Hard 15:15 IST Square-Off", cat: "Safety", tag: "PROD", enabled: true, desc: "Exits open MIS positions before 15:20 broker auto-square-off.", warn: "Risks broker auto-square-off charges at 15:20 IST." },
     ];
 
-    function deepClone(obj) {
-        return JSON.parse(JSON.stringify(obj));
-    }
+    const clone = (o) => JSON.parse(JSON.stringify(o));
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const fmtINR = (n) => `${Number(n) > 0 ? "+" : ""}₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+    const estQty = (s) => Number(s.lots || 1) * Number(s.lot_size_override || INDEX_LOT_HINTS[s.index] || 50);
+    const fmtTime = (iso) => {
+        try {
+            return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false, month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } catch { return String(iso); }
+    };
 
-    function buildDefaultPersisted() {
-        return {
-            ui: {
-                theme: "light",
-                sidebarCollapsed: false,
-            },
-            runtime: {
-                mode: "PAPER",
-                configFile: "config/strategies.json",
-                pollIntervalSeconds: 5,
-                dataDir: "data",
-            },
-            strategies: deepClone(DEFAULT_STRATEGIES),
-            featureFlags: deepClone(DEFAULT_FEATURE_FLAGS),
-            auditLog: [
-                {
-                    id: "evt-init",
-                    timestamp: new Date().toISOString(),
-                    actor: "system",
-                    action: "PORTAL_INIT",
-                    target: "config/strategies.json",
-                    detail: "Loaded default Groww Algo multi-strategy configuration (PAPER mode).",
-                },
-            ],
-        };
-    }
+    const defaultPersisted = () => ({
+        ui: { theme: "light", sidebarCollapsed: false },
+        runtime: { mode: "PAPER", enableLiveOrders: false, configFile: "config/strategies.json" },
+        strategies: clone(DEFAULT_STRATEGIES),
+        featureFlags: clone(DEFAULT_FLAGS),
+        auditLog: [{ id: "init", ts: new Date().toISOString(), action: "INIT", target: "portal", detail: "Initialized in PAPER mode." }],
+    });
 
-    /* ======================================================================
-       2. STORAGE ADAPTER (localStorage + JSON Import / Export)
-       ====================================================================== */
-    const StorageAdapter = {
+    /* Storage Adapter */
+    const Storage = {
         load() {
             try {
-                const raw = window.localStorage.getItem(STORAGE_KEY);
-                if (!raw) return buildDefaultPersisted();
-                const parsed = JSON.parse(raw);
-                const defaults = buildDefaultPersisted();
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return defaultPersisted();
+                const d = defaultPersisted();
+                const p = JSON.parse(raw);
                 return {
-                    ui: { ...defaults.ui, ...(parsed.ui || {}) },
-                    runtime: { ...defaults.runtime, ...(parsed.runtime || {}) },
-                    strategies: Array.isArray(parsed.strategies) && parsed.strategies.length
-                        ? parsed.strategies
-                        : defaults.strategies,
-                    featureFlags: Array.isArray(parsed.featureFlags) && parsed.featureFlags.length
-                        ? parsed.featureFlags
-                        : defaults.featureFlags,
-                    auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : defaults.auditLog,
+                    ui: { ...d.ui, ...(p.ui || {}) },
+                    runtime: { ...d.runtime, ...(p.runtime || {}) },
+                    strategies: Array.isArray(p.strategies) && p.strategies.length ? p.strategies : d.strategies,
+                    featureFlags: Array.isArray(p.featureFlags) && p.featureFlags.length ? p.featureFlags : d.featureFlags,
+                    auditLog: Array.isArray(p.auditLog) ? p.auditLog : d.auditLog,
                 };
-            } catch {
-                return buildDefaultPersisted();
-            }
+            } catch { return defaultPersisted(); }
         },
-
-        save(persisted) {
-            try {
-                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
-                return true;
-            } catch {
-                return false;
-            }
-        },
-
-        reset() {
-            const fresh = buildDefaultPersisted();
-            this.save(fresh);
-            return fresh;
-        },
-
-        exportStrategiesPayload(strategies) {
+        save(data) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {} },
+        reset() { const f = defaultPersisted(); this.save(f); return f; },
+        exportPayload(strategies) {
             return {
                 strategies: strategies.map((s) => ({
-                    id: s.id,
-                    strategy: s.strategy,
-                    enabled: Boolean(s.enabled),
-                    index: s.index,
-                    exchange: s.exchange,
-                    product: s.product,
-                    lots: Number(s.lots),
-                    lot_size_override: s.lot_size_override === null || s.lot_size_override === ""
-                        ? null
-                        : Number(s.lot_size_override),
-                    strike_offset: Number(s.strike_offset || 0),
-                    params: deepClone(s.params || {}),
+                    id: s.id, strategy: s.strategy, enabled: Boolean(s.enabled), index: s.index,
+                    exchange: s.exchange, product: s.product, lots: Number(s.lots),
+                    lot_size_override: s.lot_size_override === "" || s.lot_size_override === null ? null : Number(s.lot_size_override),
+                    strike_offset: Number(s.strike_offset || 0), params: clone(s.params || {}),
                 })),
             };
         },
     };
 
-    /* ======================================================================
-       3. VALIDATOR (Client-Side Schema & Bounds Checking)
-       ====================================================================== */
-    const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+    /* Validation */
+    const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
     const ID_RE = /^[a-zA-Z0-9_-]+$/;
-
     const Validator = {
-        validateStrategy(entry, allStrategies = [], ignoreId = null) {
-            const errors = {};
-            if (!entry.id || !ID_RE.test(entry.id)) {
-                errors.id = "ID must contain only letters, numbers, '-' or '_'.";
-            } else if (
-                allStrategies.some((s) => s.id === entry.id && s.id !== ignoreId)
-            ) {
-                errors.id = `Strategy ID '${entry.id}' already exists.`;
-            }
-
-            if (!SUPPORTED_INDICES.includes(entry.index)) {
-                errors.index = `Index must be one of: ${SUPPORTED_INDICES.join(", ")}.`;
-            }
-
+        validate(entry, all = [], ignoreId = null) {
+            const err = {};
+            if (!entry.id || !ID_RE.test(entry.id)) err.id = "Letters, numbers, '-' or '_' only.";
+            else if (all.some((s) => s.id === entry.id && s.id !== ignoreId)) err.id = `ID '${entry.id}' already exists.`;
+            if (!SUPPORTED_INDICES.includes(entry.index)) err.index = "Unsupported index.";
             const lots = Number(entry.lots);
-            if (!Number.isInteger(lots) || lots < 1 || lots > 100) {
-                errors.lots = "Lots must be an integer between 1 and 100.";
-            }
-
+            if (!Number.isInteger(lots) || lots < 1 || lots > 100) err.lots = "Integer 1–100.";
             if (entry.lot_size_override !== null && entry.lot_size_override !== "") {
-                const lso = Number(entry.lot_size_override);
-                if (!Number.isInteger(lso) || lso < 1) {
-                    errors.lot_size_override = "Lot size override must be a positive integer or blank.";
-                }
+                const ov = Number(entry.lot_size_override);
+                if (!Number.isInteger(ov) || ov < 1) err.lot_size_override = "Positive integer or blank.";
             }
-
-            const offset = Number(entry.strike_offset);
-            if (!Number.isInteger(offset) || offset < 0 || offset > 5) {
-                errors.strike_offset = "Strike offset must be an integer from 0 (ATM) to 5.";
-            }
-
+            const off = Number(entry.strike_offset);
+            if (!Number.isInteger(off) || off < 0 || off > 5) err.strike_offset = "Integer 0–5.";
             const p = entry.params || {};
-            const win = Number(p.window_minutes);
-            if (!Number.isInteger(win) || win < 5 || win > 60) {
-                errors.window_minutes = "Opening range window must be 5 to 60 minutes.";
-            }
-
-            if (!HHMM_RE.test(String(p.entry_cutoff || ""))) {
-                errors.entry_cutoff = "Use HH:MM 24h format (e.g. 14:30).";
-            }
-
-            if (!HHMM_RE.test(String(p.square_off_time || ""))) {
-                errors.square_off_time = "Use HH:MM 24h format (e.g. 15:15).";
-            }
-
-            const minR = Number(p.min_range_pct);
-            const maxR = Number(p.max_range_pct);
-            if (Number.isNaN(minR) || minR < 0 || minR > 10) {
-                errors.min_range_pct = "Min range % must be between 0 and 10.";
-            }
-            if (Number.isNaN(maxR) || maxR < 0.1 || maxR > 20) {
-                errors.max_range_pct = "Max range % must be between 0.1 and 20.";
-            }
-            if (!errors.min_range_pct && !errors.max_range_pct && minR >= maxR) {
-                errors.max_range_pct = "Max range % must be greater than Min range %.";
-            }
-
-            const optSl = Number(p.option_sl_pct);
-            if (Number.isNaN(optSl) || optSl < 1 || optSl > 80) {
-                errors.option_sl_pct = "Option SL % must be between 1 and 80.";
-            }
-
-            const rr = Number(p.risk_reward);
-            if (Number.isNaN(rr) || rr < 0.5 || rr > 10) {
-                errors.risk_reward = "Risk:Reward ratio must be between 0.5 and 10.";
-            }
-
-            const maxTrades = Number(p.max_trades_per_day);
-            if (!Number.isInteger(maxTrades) || maxTrades < 1 || maxTrades > 10) {
-                errors.max_trades_per_day = "Max trades/day must be an integer between 1 and 10.";
-            }
-
-            const maxLoss = Number(p.daily_max_loss);
-            if (Number.isNaN(maxLoss) || maxLoss > 0) {
-                errors.daily_max_loss = "Daily max loss must be 0 or negative (e.g. -2000).";
-            }
-
-            return { valid: Object.keys(errors).length === 0, errors };
+            if (!Number.isInteger(Number(p.window_minutes)) || Number(p.window_minutes) < 5 || Number(p.window_minutes) > 60) err.window_minutes = "5–60 min.";
+            if (!HHMM.test(String(p.entry_cutoff || ""))) err.entry_cutoff = "HH:MM format.";
+            if (!HHMM.test(String(p.square_off_time || ""))) err.square_off_time = "HH:MM format.";
+            if (Number(p.min_range_pct) < 0 || Number(p.min_range_pct) >= Number(p.max_range_pct)) err.max_range_pct = "Must exceed Min ORB %.";
+            if (Number(p.option_sl_pct) < 1 || Number(p.option_sl_pct) > 80) err.option_sl_pct = "1%–80%.";
+            if (Number(p.risk_reward) < 0.5 || Number(p.risk_reward) > 10) err.risk_reward = "0.5–10.";
+            if (!Number.isInteger(Number(p.max_trades_per_day)) || Number(p.max_trades_per_day) < 1 || Number(p.max_trades_per_day) > 10) err.max_trades_per_day = "Integer 1–10.";
+            if (Number.isNaN(Number(p.daily_max_loss)) || Number(p.daily_max_loss) > 0) err.daily_max_loss = "0 or negative INR.";
+            return { valid: !Object.keys(err).length, errors: err };
         },
-
-        validateImportedPayload(parsed) {
-            if (!parsed || !Array.isArray(parsed.strategies) || parsed.strategies.length === 0) {
-                return { valid: false, message: "JSON must contain a non-empty 'strategies' array." };
-            }
+        validateImport(parsed) {
+            if (!parsed || !Array.isArray(parsed.strategies) || !parsed.strategies.length) return { valid: false, message: "Missing non-empty 'strategies' array." };
             const seen = new Set();
-            for (const item of parsed.strategies) {
-                if (!item.id || seen.has(item.id)) {
-                    return { valid: false, message: `Missing or duplicate strategy id: ${item.id}` };
-                }
-                seen.add(item.id);
-                const check = this.validateStrategy(item);
-                if (!check.valid) {
-                    const firstErr = Object.entries(check.errors)[0];
-                    return {
-                        valid: false,
-                        message: `Invalid field '${firstErr[0]}' in '${item.id}': ${firstErr[1]}`,
-                    };
-                }
+            for (const s of parsed.strategies) {
+                if (!s.id || seen.has(s.id)) return { valid: false, message: `Duplicate/missing id: ${s.id}` };
+                seen.add(s.id);
+                const c = this.validate(s);
+                if (!c.valid) return { valid: false, message: `Invalid ${s.id}: ${Object.values(c.errors)[0]}` };
             }
-            return { valid: true, message: "Valid strategies.json schema." };
+            return { valid: true };
         },
     };
 
-    /* ======================================================================
-       4. API ADAPTER (Optional Live Sync with FastAPI Backend)
-       ====================================================================== */
-    const ApiAdapter = {
-        canUseApi() {
-            return window.location.protocol === "http:" || window.location.protocol === "https:";
-        },
-
-        async fetchJson(url, options = {}) {
-            const resp = await fetch(url, {
-                headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-                ...options,
-            });
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok) {
-                const detail = typeof data.detail === "string"
-                    ? data.detail
-                    : JSON.stringify(data.detail || resp.statusText);
-                throw new Error(detail);
-            }
+    /* API Adapter */
+    const Api = {
+        enabled: () => location.protocol === "http:" || location.protocol === "https:",
+        async req(url, opts = {}) {
+            const r = await fetch(url, { headers: { "Content-Type": "application/json", ...(opts.headers || {}) }, ...opts });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || r.statusText));
             return data;
         },
-
-        async checkHealth() {
-            if (!this.canUseApi()) {
-                return { connected: false, apiLive: false, dbReady: false };
-            }
+        async health() {
+            if (!this.enabled()) return { connected: false, dbReady: false };
             try {
-                await this.fetchJson("/health/live");
+                await this.req("/health/live");
                 let dbReady = false;
-                try {
-                    await this.fetchJson("/health/ready");
-                    dbReady = true;
-                } catch {
-                    dbReady = false;
-                }
-                return { connected: true, apiLive: true, dbReady };
-            } catch {
-                return { connected: false, apiLive: false, dbReady: false };
-            }
+                try { await this.req("/health/ready"); dbReady = true; } catch {}
+                return { connected: true, dbReady };
+            } catch { return { connected: false, dbReady: false }; }
         },
-
-        async getStrategies() {
-            return this.fetchJson("/strategies");
-        },
-
-        async saveStrategies(payload) {
-            return this.fetchJson("/strategies", {
-                method: "PUT",
-                body: JSON.stringify(payload),
-            });
-        },
-
-        async simulateStrategy(strategyId) {
-            return this.fetchJson(`/strategies/${encodeURIComponent(strategyId)}/simulate`, {
-                method: "POST",
-            });
-        },
+        getStrategies: () => Api.req("/strategies"),
+        saveStrategies: (payload) => Api.req("/strategies", { method: "PUT", body: JSON.stringify(payload) }),
+        setMode: (enableLive, confirm = "") => Api.req("/runtime/mode", { method: "POST", body: JSON.stringify({ enable_live_orders: enableLive, confirm }) }),
+        simulate: (id) => Api.req(`/strategies/${encodeURIComponent(id)}/simulate`, { method: "POST" }),
     };
 
-    /* ======================================================================
-       5. REACTIVE STATE STORE (Proxy + Pub/Sub)
-       ====================================================================== */
-    function createStore(initialPersisted) {
-        const listeners = new Set();
-
-        const rawState = {
-            ...initialPersisted,
+    /* Reactive Proxy Store */
+    function createStore(init) {
+        const subs = new Set();
+        const raw = {
+            ...init,
             activeView: "overview",
-            searchQuery: "",
-            flagStatusFilter: "all",
-            flagCategoryFilter: "all",
-            selectedConfigTab: "strategy",
-            selectedStrategyId: initialPersisted.strategies[0]?.id || "",
-            draftStrategy: initialPersisted.strategies[0]
-                ? deepClone(initialPersisted.strategies[0])
-                : null,
-            draftDirty: false,
-            draftErrors: {},
-            apiHealth: { connected: false, apiLive: false, dbReady: false },
-            simResults: {},
-            simLoadingId: null,
+            search: "",
+            flagFilter: "all",
+            configTab: "strategy",
+            selectedId: init.strategies[0]?.id || "",
+            draft: init.strategies[0] ? clone(init.strategies[0]) : null,
+            dirty: false,
+            errors: {},
+            apiHealth: { connected: false, dbReady: false },
+            sims: {},
+            simBusy: null,
         };
-
-        const notify = () => {
-            listeners.forEach((fn) => fn(proxyState));
-        };
-
-        const persist = () => {
-            StorageAdapter.save({
-                ui: rawState.ui,
-                runtime: rawState.runtime,
-                strategies: rawState.strategies,
-                featureFlags: rawState.featureFlags,
-                auditLog: rawState.auditLog.slice(0, 100),
-            });
-        };
-
-        const proxyState = new Proxy(rawState, {
-            set(target, prop, value) {
-                target[prop] = value;
-                if (["ui", "runtime", "strategies", "featureFlags", "auditLog"].includes(prop)) {
-                    persist();
-                }
-                notify();
+        const persist = () => Storage.save({ ui: raw.ui, runtime: raw.runtime, strategies: raw.strategies, featureFlags: raw.featureFlags, auditLog: raw.auditLog.slice(0, 80) });
+        const state = new Proxy(raw, {
+            set(t, k, v) {
+                t[k] = v;
+                if (["ui", "runtime", "strategies", "featureFlags", "auditLog"].includes(k)) persist();
+                subs.forEach((fn) => fn(state));
                 return true;
             },
         });
-
         return {
-            state: proxyState,
-            subscribe(fn) {
-                listeners.add(fn);
-                return () => listeners.delete(fn);
+            state,
+            subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); },
+            audit(action, target, detail) {
+                state.auditLog = [{ id: `${Date.now()}`, ts: new Date().toISOString(), action, target, detail }, ...raw.auditLog].slice(0, 80);
             },
-            recordAudit(action, target, detail, actor = "admin") {
-                const entry = {
-                    id: `evt-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-                    timestamp: new Date().toISOString(),
-                    actor,
-                    action,
-                    target,
-                    detail,
-                };
-                proxyState.auditLog = [entry, ...rawState.auditLog].slice(0, 100);
-            },
-            persistNow: persist,
-            notify,
         };
     }
 
-    const store = createStore(StorageAdapter.load());
+    const store = createStore(Storage.load());
 
-    /* ======================================================================
-       6. TOASTS & MODAL HELPERS
-       ====================================================================== */
-    function showToast(message, variant = "info") {
-        const region = document.getElementById("toastRegion");
+    function toast(msg, type = "info") {
         const el = document.createElement("div");
-        el.className = `toast toast-${variant}`;
-        el.textContent = message;
-        region.appendChild(el);
-        window.setTimeout(() => {
-            el.remove();
-        }, 3600);
+        el.className = `toast toast-${type}`;
+        el.textContent = msg;
+        document.getElementById("toastRegion").appendChild(el);
+        setTimeout(() => el.remove(), 3400);
     }
 
     const Modal = {
-        open({ title, bodyHtml, footerHtml, onMount }) {
-            const overlay = document.getElementById("modalOverlay");
+        open({ title, body, footer, onMount }) {
             document.getElementById("modalTitle").textContent = title;
-            document.getElementById("modalBody").innerHTML = bodyHtml;
-            document.getElementById("modalFooter").innerHTML = footerHtml;
-            overlay.hidden = false;
-            if (typeof onMount === "function") onMount();
+            document.getElementById("modalBody").innerHTML = body;
+            document.getElementById("modalFooter").innerHTML = footer;
+            document.getElementById("modalOverlay").hidden = false;
+            if (onMount) onMount();
         },
-        close() {
-            document.getElementById("modalOverlay").hidden = true;
-        },
+        close() { document.getElementById("modalOverlay").hidden = true; },
     };
 
-    /* ======================================================================
-       7. HTML ESCAPING & FORMATTING UTILITIES
-       ====================================================================== */
-    function esc(value) {
-        return String(value ?? "")
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#39;");
-    }
-
-    function formatINR(amount) {
-        const num = Number(amount || 0);
-        const sign = num > 0 ? "+" : "";
-        return `${sign}₹${num.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-    }
-
-    function formatTime(iso) {
-        try {
-            return new Date(iso).toLocaleString("en-IN", {
-                timeZone: "Asia/Kolkata",
-                hour12: false,
-                month: "short",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-            }) + " IST";
-        } catch {
-            return String(iso);
-        }
-    }
-
-    function estimateQuantity(strat) {
-        const baseLot = strat.lot_size_override || INDEX_LOT_HINTS[strat.index] || 50;
-        return Number(strat.lots || 1) * Number(baseLot);
-    }
-
-    /* ======================================================================
-       8. DECLARATIVE VIEW RENDERERS
-       ====================================================================== */
-    function renderOverview(state) {
-        const activeStrats = state.strategies.filter((s) => s.enabled);
-        const activeFlags = state.featureFlags.filter((f) => f.enabled);
-        const totalLots = activeStrats.reduce((acc, s) => acc + Number(s.lots || 0), 0);
-        const totalRiskCap = activeStrats.reduce(
-            (acc, s) => acc + Math.abs(Number(s.params?.daily_max_loss ?? -2000)),
-            0,
-        );
-
-        const q = state.searchQuery.trim().toLowerCase();
-        const filteredStrats = state.strategies.filter((s) =>
-            !q || s.id.toLowerCase().includes(q) || s.index.toLowerCase().includes(q) || s.strategy.toLowerCase().includes(q),
-        );
-
-        const recentLogs = state.auditLog.slice(0, 6);
+    /* Renderers */
+    function renderOverview(st) {
+        const active = st.strategies.filter((s) => s.enabled);
+        const totalLots = active.reduce((a, s) => a + Number(s.lots || 0), 0);
+        const riskCap = active.reduce((a, s) => a + Math.abs(Number(s.params?.daily_max_loss ?? -2000)), 0);
+        const q = st.search.trim().toLowerCase();
+        const strats = st.strategies.filter((s) => !q || `${s.id} ${s.index} ${s.exchange}`.toLowerCase().includes(q));
 
         return `
-            <section class="kpi-grid" aria-label="Key platform metrics">
-                <article class="card kpi-card">
+            <section class="kpi-grid" aria-label="Metrics">
+                <div class="kpi">
                     <div class="kpi-label">Active Strategies</div>
-                    <div class="kpi-value">${activeStrats.length} / ${state.strategies.length}</div>
-                    <div class="kpi-meta">${activeFlags.length}/${state.featureFlags.length} safety guards active</div>
-                </article>
-                <article class="card kpi-card kpi-safe">
+                    <div class="kpi-value">${active.length} / ${st.strategies.length}</div>
+                    <div class="kpi-sub">${active.map((s) => s.index).join(", ") || "None active"}</div>
+                </div>
+                <div class="kpi">
                     <div class="kpi-label">Execution Mode</div>
-                    <div class="kpi-value">${esc(state.runtime.mode)}</div>
-                    <div class="kpi-meta">${state.runtime.mode === "PAPER" ? "Live orders blocked (.env)" : "LIVE ORDERS ENABLED"}</div>
-                </article>
-                <article class="card kpi-card kpi-info">
-                    <div class="kpi-label">Active Lot Exposure</div>
+                    <div class="kpi-value ${st.runtime.enableLiveOrders ? "neg" : "pos"}">${st.runtime.mode}</div>
+                    <div class="kpi-sub">${st.runtime.enableLiveOrders ? "Live Groww orders ON" : "Safe paper simulation"}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Active Exposure</div>
                     <div class="kpi-value">${totalLots} lot${totalLots === 1 ? "" : "s"}</div>
-                    <div class="kpi-meta">${activeStrats.map((s) => `${s.index}:${estimateQuantity(s)}`).join(" · ") || "No active exposure"}</div>
-                </article>
-                <article class="card kpi-card kpi-warn">
+                    <div class="kpi-sub">${active.map((s) => `${s.index} ${estQty(s)} qty`).join(" · ") || "Flat"}</div>
+                </div>
+                <div class="kpi">
                     <div class="kpi-label">Daily Risk Cap</div>
-                    <div class="kpi-value">₹${totalRiskCap.toLocaleString("en-IN")}</div>
-                    <div class="kpi-meta">Hard square-off @ 15:15 IST</div>
-                </article>
+                    <div class="kpi-value">₹${riskCap.toLocaleString("en-IN")}</div>
+                    <div class="kpi-sub">Square-off 15:15 IST</div>
+                </div>
             </section>
 
-            <section class="two-col-grid">
+            <section class="grid-2">
                 <article class="card">
-                    <div class="card-header">
+                    <div class="card-head">
                         <div>
-                            <h2 class="card-title">Quick Strategy Controls &amp; Paper Sim</h2>
-                            <p class="card-desc">Toggle active strategies or run an isolated offline paper simulation.</p>
+                            <h2 class="card-title">Strategies</h2>
+                            <p class="card-sub">Toggle active index strategies or test with paper simulation.</p>
                         </div>
-                        <button type="button" class="btn btn-secondary btn-sm" data-action="open-add-strategy">+ Add Strategy</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-action="add-strategy">+ Add</button>
                     </div>
-                    <div class="list-stack">
-                        ${filteredStrats.length ? filteredStrats.map((s) => renderOverviewStrategyRow(s, state)).join("") : '<div class="empty-state">No strategies match your search filter.</div>'}
+                    <div class="stack">
+                        ${strats.length ? strats.map((s) => {
+                            const sim = st.sims[s.id];
+                            return `
+                                <div class="row-item ${s.enabled ? "is-on" : ""}">
+                                    <div class="row-main">
+                                        <div class="row-top">
+                                            <span class="row-name">${esc(s.id)}</span>
+                                            <span class="tag ${s.exchange === "BSE" ? "tag-bse" : "tag-nse"}">${esc(s.exchange)} · ${esc(s.index)}</span>
+                                            <span class="tag">${esc(s.lots)} lot (${estQty(s)} qty)</span>
+                                        </div>
+                                        <div class="row-meta">
+                                            <span>${esc(s.params.window_minutes)}m ORB</span>
+                                            <span>SL ${esc(s.params.option_sl_pct)}%</span>
+                                            <span>TP 1:${esc(s.params.risk_reward)}</span>
+                                            <span>Max ${fmtINR(s.params.daily_max_loss)}</span>
+                                        </div>
+                                        ${sim ? `
+                                            <div class="sim-box">
+                                                <div class="sim-stats">
+                                                    <span>ORB ${sim.opening_range.low}–${sim.opening_range.high}</span>
+                                                    <span>${sim.trades_today} trades</span>
+                                                    <span class="${sim.realized_pnl >= 0 ? "pos" : "neg"}">${fmtINR(sim.realized_pnl)}</span>
+                                                </div>
+                                                <div class="hint">${sim.trade_history.map((t) => `${t.option_type} ${t.trading_symbol} (${t.exit_reason})`).join(" · ")}</div>
+                                            </div>
+                                        ` : ""}
+                                    </div>
+                                    <div class="row-actions">
+                                        <button type="button" class="btn btn-ghost btn-sm" data-action="edit-strategy" data-id="${esc(s.id)}">Edit</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" data-action="simulate" data-id="${esc(s.id)}" ${st.simBusy === s.id ? "disabled" : ""}>${st.simBusy === s.id ? "..." : "Sim"}</button>
+                                        <button type="button" class="switch" role="switch" aria-checked="${s.enabled}" aria-label="Toggle ${esc(s.id)}" data-action="toggle-strategy" data-id="${esc(s.id)}"></button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join("") : '<div class="empty">No strategies match filter.</div>'}
                     </div>
                 </article>
 
                 <article class="card">
-                    <div class="card-header">
+                    <div class="card-head">
                         <div>
-                            <h2 class="card-title">System Health &amp; Recent Activity</h2>
-                            <p class="card-desc">Live FastAPI status and latest configuration audit events.</p>
+                            <h2 class="card-title">Status &amp; Activity</h2>
+                            <p class="card-sub">${st.apiHealth.connected ? "Connected to FastAPI" : "Local browser storage"}</p>
                         </div>
-                        <button type="button" class="btn btn-ghost btn-sm" data-action="goto-view" data-view="inspector">Full Log</button>
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="goto" data-view="inspector">Audit</button>
                     </div>
-                    <div class="tag-row" style="margin-bottom: 14px;">
-                        <span class="tag ${state.apiHealth.apiLive ? "tag-success" : "tag-warn"}">
-                            API: ${state.apiHealth.apiLive ? "ONLINE (/health/live)" : "LOCAL STORAGE MODE"}
-                        </span>
-                        <span class="tag ${state.apiHealth.dbReady ? "tag-success" : "tag-info"}">
-                            PostgreSQL: ${state.apiHealth.dbReady ? "CONNECTED" : "DEFERRED"}
-                        </span>
-                        <span class="tag tag-accent">TZ: Asia/Kolkata (IST)</span>
+                    <div class="btn-row" style="margin-bottom:12px;">
+                        <span class="tag ${st.apiHealth.connected ? "tag-on" : "tag-warn"}">${st.apiHealth.connected ? "API ONLINE" : "LOCAL MODE"}</span>
+                        <span class="tag">${st.apiHealth.dbReady ? "PG READY" : "PG DEFERRED"}</span>
+                        <span class="tag ${st.runtime.enableLiveOrders ? "tag-live" : "tag-on"}">${st.runtime.mode}</span>
                     </div>
                     <div class="table-wrap">
                         <table>
-                            <thead>
-                                <tr>
-                                    <th>Time (IST)</th>
-                                    <th>Action</th>
-                                    <th>Target</th>
-                                </tr>
-                            </thead>
+                            <thead><tr><th>IST</th><th>Event</th><th>Target</th></tr></thead>
                             <tbody>
-                                ${recentLogs.map((log) => `
+                                ${st.auditLog.slice(0, 6).map((l) => `
                                     <tr>
-                                        <td class="mono">${esc(formatTime(log.timestamp))}</td>
-                                        <td><span class="tag">${esc(log.action)}</span></td>
-                                        <td>
-                                            <div class="mono">${esc(log.target)}</div>
-                                            <div class="field-hint">${esc(log.detail)}</div>
-                                        </td>
+                                        <td class="mono">${esc(fmtTime(l.ts))}</td>
+                                        <td><span class="tag">${esc(l.action)}</span></td>
+                                        <td><div class="mono">${esc(l.target)}</div><div class="hint">${esc(l.detail)}</div></td>
                                     </tr>
                                 `).join("")}
                             </tbody>
@@ -672,1016 +359,588 @@
         `;
     }
 
-    function renderOverviewStrategyRow(s, state) {
-        const sim = state.simResults[s.id];
-        const isSimRunning = state.simLoadingId === s.id;
-        const exchTagClass = s.exchange === "BSE" ? "tag-bse" : "tag-accent";
-        return `
-            <div class="feature-row ${s.enabled ? "is-enabled" : ""}">
-                <div class="feature-main">
-                    <div class="feature-title-line">
-                        <span class="feature-name">${esc(s.id)}</span>
-                        <span class="tag ${exchTagClass}">${esc(s.exchange)}:${esc(s.index)}</span>
-                        <span class="tag">${esc(s.strategy.toUpperCase())}</span>
-                        <span class="tag">${esc(s.lots)} lot (${estimateQuantity(s)} qty)</span>
-                    </div>
-                    <div class="param-chips">
-                        <span class="param-chip">${esc(s.params.window_minutes)}m ORB</span>
-                        <span class="param-chip">${esc(s.params.entry_mode)}</span>
-                        <span class="param-chip">SL ${esc(s.params.option_sl_pct)}% (${esc(s.params.sl_mode)})</span>
-                        <span class="param-chip">R:R 1:${esc(s.params.risk_reward)}</span>
-                    </div>
-                    ${sim ? `
-                        <div class="sim-result">
-                            <div class="sim-metrics">
-                                <span>ORB: ${sim.opening_range.low}–${sim.opening_range.high}</span>
-                                <span>Trades: ${sim.trades_today}</span>
-                                <span class="${sim.realized_pnl >= 0 ? "pnl-pos" : "pnl-neg"}">Sim PnL: ${formatINR(sim.realized_pnl)}</span>
-                            </div>
-                            <div class="field-hint">
-                                ${sim.trade_history.map((t) => `${t.option_type} ${t.trading_symbol} (${t.exit_reason}: ${formatINR(t.pnl)})`).join(" · ")}
-                            </div>
-                        </div>
-                    ` : ""}
-                </div>
-                <div class="feature-controls">
-                    <button
-                        type="button"
-                        class="btn btn-secondary btn-sm"
-                        data-action="simulate-strategy"
-                        data-id="${esc(s.id)}"
-                        ${isSimRunning ? "disabled" : ""}
-                    >
-                        ${isSimRunning ? "Simulating..." : "Run Sim"}
-                    </button>
-                    <button
-                        type="button"
-                        class="switch"
-                        role="switch"
-                        aria-checked="${s.enabled ? "true" : "false"}"
-                        aria-label="Toggle strategy ${esc(s.id)}"
-                        data-action="toggle-strategy"
-                        data-id="${esc(s.id)}"
-                    ></button>
-                </div>
-            </div>
-        `;
-    }
-
-    function renderFlags(state) {
-        const q = state.searchQuery.trim().toLowerCase();
-        const statusFilter = state.flagStatusFilter;
-
-        const matchItem = (enabled, text) => {
-            if (statusFilter === "enabled" && !enabled) return false;
-            if (statusFilter === "disabled" && enabled) return false;
-            return !q || text.toLowerCase().includes(q);
-        };
-
-        const strategies = state.strategies.filter((s) =>
-            matchItem(s.enabled, `${s.id} ${s.index} ${s.strategy} ${s.product}`),
-        );
-        const flags = state.featureFlags.filter((f) =>
-            matchItem(f.enabled, `${f.key} ${f.name} ${f.category} ${f.description}`),
-        );
+    function renderFlags(st) {
+        const q = st.search.trim().toLowerCase();
+        const ok = (en, txt) => (st.flagFilter === "all" || (st.flagFilter === "enabled" ? en : !en)) && (!q || txt.toLowerCase().includes(q));
+        const strats = st.strategies.filter((s) => ok(s.enabled, `${s.id} ${s.index} ${s.exchange}`));
+        const flags = st.featureFlags.filter((f) => ok(f.enabled, `${f.key} ${f.name} ${f.cat} ${f.desc}`));
 
         return `
             <div class="toolbar">
-                <div class="segmented" role="group" aria-label="Filter by status">
-                    ${["all", "enabled", "disabled"].map((st) => `
-                        <button
-                            type="button"
-                            class="seg-btn ${statusFilter === st ? "is-active" : ""}"
-                            data-action="set-flag-filter"
-                            data-filter="${st}"
-                        >${st[0].toUpperCase() + st.slice(1)}</button>
-                    `).join("")}
+                <div class="tabs" role="group" aria-label="Status filter">
+                    ${["all", "enabled", "disabled"].map((f) => `<button type="button" class="tab ${st.flagFilter === f ? "is-active" : ""}" data-action="flag-filter" data-filter="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}
                 </div>
-                <div class="tag-row">
-                    <button type="button" class="btn btn-primary btn-sm" data-action="open-add-strategy">+ Add Strategy Instance</button>
-                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-action="add-strategy">+ Add Strategy</button>
             </div>
 
             <section class="card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">Trading Strategy Instances (config/strategies.json)</h2>
-                        <p class="card-desc">Enable or disable individual strategy instances by index and lot allocation.</p>
-                    </div>
-                    <span class="tag tag-info">${strategies.length} shown</span>
+                <div class="card-head">
+                    <div><h2 class="card-title">Strategy Instances</h2><p class="card-sub">Persisted to <code>config/strategies.json</code>.</p></div>
+                    <span class="tag">${strats.length}</span>
                 </div>
-                <div class="list-stack">
-                    ${strategies.length ? strategies.map((s) => `
-                        <div class="feature-row ${s.enabled ? "is-enabled" : ""}">
-                            <div class="feature-main">
-                                <div class="feature-title-line">
-                                    <span class="feature-name">${esc(s.id)}</span>
-                                    <span class="tag ${s.exchange === "BSE" ? "tag-bse" : "tag-accent"}">${esc(s.exchange)}:${esc(s.index)}</span>
-                                    <span class="tag">${esc(s.product)}</span>
-                                    <span class="tag ${s.enabled ? "tag-success" : ""}">${s.enabled ? "ACTIVE" : "INACTIVE"}</span>
-                                    <span class="tag">${esc(s.lots)} lot${s.lots > 1 ? "s" : ""} (${estimateQuantity(s)} qty)</span>
+                <div class="stack">
+                    ${strats.map((s) => `
+                        <div class="row-item ${s.enabled ? "is-on" : ""}">
+                            <div class="row-main">
+                                <div class="row-top">
+                                    <span class="row-name">${esc(s.id)}</span>
+                                    <span class="tag ${s.exchange === "BSE" ? "tag-bse" : "tag-nse"}">${esc(s.exchange)} · ${esc(s.index)}</span>
+                                    <span class="tag ${s.enabled ? "tag-on" : ""}">${s.enabled ? "ACTIVE" : "OFF"}</span>
+                                    <span class="tag">${esc(s.lots)} lot (${estQty(s)} qty)</span>
                                 </div>
-                                <p class="feature-desc">
-                                    Strategy package: <code>app/strategies/${esc(s.strategy)}/</code> · Strike offset: ${s.strike_offset === 0 ? "ATM" : `${s.strike_offset}-step ITM`} · Daily max loss: ${formatINR(s.params.daily_max_loss)}
-                                </p>
-                                ${s.enabled && state.runtime.mode === "PAPER" ? `
-                                    <div class="feature-warning">Paper mode active (ENABLE_LIVE_ORDERS=false): simulated fills only; no real Groww orders submitted.</div>
-                                ` : ""}
+                                <div class="row-meta">
+                                    <span>${s.strike_offset === 0 ? "ATM" : `${s.strike_offset}-step ITM`}</span>
+                                    <span>Cutoff ${esc(s.params.entry_cutoff)} IST</span>
+                                    <span>Square-off ${esc(s.params.square_off_time)} IST</span>
+                                </div>
                             </div>
-                            <div class="feature-controls">
-                                <button type="button" class="btn btn-ghost btn-sm" data-action="edit-strategy" data-id="${esc(s.id)}">Configure</button>
-                                <button
-                                    type="button"
-                                    class="switch"
-                                    role="switch"
-                                    aria-checked="${s.enabled ? "true" : "false"}"
-                                    aria-label="Toggle ${esc(s.id)}"
-                                    data-action="toggle-strategy"
-                                    data-id="${esc(s.id)}"
-                                ></button>
+                            <div class="row-actions">
+                                <button type="button" class="btn btn-ghost btn-sm" data-action="edit-strategy" data-id="${esc(s.id)}">Config</button>
+                                <button type="button" class="switch" role="switch" aria-checked="${s.enabled}" aria-label="Toggle ${esc(s.id)}" data-action="toggle-strategy" data-id="${esc(s.id)}"></button>
                             </div>
                         </div>
-                    `).join("") : '<div class="empty-state">No strategies match the current filter.</div>'}
+                    `).join("") || '<div class="empty">No matching strategies.</div>'}
                 </div>
             </section>
 
             <section class="card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">ORB Risk &amp; Execution Guardrails</h2>
-                        <p class="card-desc">Platform feature toggles controlling confirmation filters and intraday risk protections.</p>
-                    </div>
-                    <span class="tag tag-info">${flags.length} shown</span>
+                <div class="card-head">
+                    <div><h2 class="card-title">Risk &amp; Signal Guardrails</h2><p class="card-sub">Core ORB execution protections.</p></div>
+                    <span class="tag">${flags.length}</span>
                 </div>
-                <div class="list-stack">
-                    ${flags.length ? flags.map((f) => `
-                        <div class="feature-row ${f.enabled ? "is-enabled" : ""}">
-                            <div class="feature-main">
-                                <div class="feature-title-line">
-                                    <span class="feature-name">${esc(f.name)}</span>
-                                    <span class="tag tag-accent">${esc(f.category)}</span>
-                                    <span class="tag ${f.envTag === "PROD" ? "tag-warn" : "tag-info"}">${esc(f.envTag)}</span>
+                <div class="stack">
+                    ${flags.map((f) => `
+                        <div class="row-item ${f.enabled ? "is-on" : ""}">
+                            <div class="row-main">
+                                <div class="row-top">
+                                    <span class="row-name">${esc(f.name)}</span>
+                                    <span class="tag">${esc(f.cat)}</span>
+                                    <span class="tag ${f.tag === "PROD" ? "tag-warn" : ""}">${esc(f.tag)}</span>
                                 </div>
-                                <p class="feature-desc">${esc(f.description)}</p>
-                                ${!f.enabled ? `<div class="feature-warning">${esc(f.warning)}</div>` : ""}
+                                <div class="row-meta">${esc(f.desc)}</div>
+                                ${!f.enabled ? `<div class="row-warn">${esc(f.warn)}</div>` : ""}
                             </div>
-                            <div class="feature-controls">
-                                <button
-                                    type="button"
-                                    class="switch"
-                                    role="switch"
-                                    aria-checked="${f.enabled ? "true" : "false"}"
-                                    aria-label="Toggle ${esc(f.name)}"
-                                    data-action="toggle-flag"
-                                    data-key="${esc(f.key)}"
-                                ></button>
+                            <div class="row-actions">
+                                <button type="button" class="switch" role="switch" aria-checked="${f.enabled}" aria-label="Toggle ${esc(f.name)}" data-action="toggle-flag" data-key="${esc(f.key)}"></button>
                             </div>
                         </div>
-                    `).join("") : '<div class="empty-state">No feature flags match the current filter.</div>'}
+                    `).join("") || '<div class="empty">No matching flags.</div>'}
                 </div>
             </section>
         `;
     }
 
-    function renderConfig(state) {
-        const draft = state.draftStrategy;
-        const errors = state.draftErrors || {};
-        const committed = state.strategies.find((s) => s.id === state.selectedStrategyId);
-
-        const isFieldDirty = (key, isParam = false) => {
-            if (!committed || !draft) return false;
-            const a = isParam ? committed.params?.[key] : committed[key];
-            const b = isParam ? draft.params?.[key] : draft[key];
-            return String(a ?? "") !== String(b ?? "");
-        };
-
-        const fieldHtml = (key, label, inputHtml, hint = "", isParam = false) => `
-            <div class="field ${isFieldDirty(key, isParam) ? "is-dirty" : ""} ${errors[key] ? "has-error" : ""}">
-                <label for="cfg_${key}">${esc(label)}</label>
-                ${inputHtml}
-                ${errors[key] ? `<span class="field-error">${esc(errors[key])}</span>` : hint ? `<span class="field-hint">${esc(hint)}</span>` : ""}
+    function renderConfig(st) {
+        const d = st.draft;
+        const errs = st.errors || {};
+        const orig = st.strategies.find((s) => s.id === st.selectedId);
+        const dirty = (k, p = false) => orig && d && String((p ? orig.params?.[k] : orig[k]) ?? "") !== String((p ? d.params?.[k] : d[k]) ?? "");
+        const fld = (k, lbl, html, hint = "", p = false) => `
+            <div class="field ${dirty(k, p) ? "is-dirty" : ""} ${errs[k] ? "has-error" : ""}">
+                <label for="cfg_${k}">${esc(lbl)}</label>${html}
+                ${errs[k] ? `<span class="err">${esc(errs[k])}</span>` : hint ? `<span class="hint">${esc(hint)}</span>` : ""}
             </div>
         `;
 
         return `
             <div class="toolbar">
-                <div class="segmented" role="tablist" aria-label="Configuration sections">
-                    <button type="button" role="tab" aria-selected="${state.selectedConfigTab === "strategy"}" class="seg-btn ${state.selectedConfigTab === "strategy" ? "is-active" : ""}" data-action="set-config-tab" data-tab="strategy">Per-Strategy Parameters</button>
-                    <button type="button" role="tab" aria-selected="${state.selectedConfigTab === "runtime"}" class="seg-btn ${state.selectedConfigTab === "runtime" ? "is-active" : ""}" data-action="set-config-tab" data-tab="runtime">Global Runtime &amp; Safety</button>
+                <div class="tabs" role="tablist">
+                    <button type="button" role="tab" class="tab ${st.configTab === "strategy" ? "is-active" : ""}" data-action="config-tab" data-tab="strategy">Strategy Parameters</button>
+                    <button type="button" role="tab" class="tab ${st.configTab === "runtime" ? "is-active" : ""}" data-action="config-tab" data-tab="runtime">Live Orders &amp; Runtime</button>
                 </div>
-                ${state.selectedConfigTab === "strategy" ? `
-                    <div class="strategy-picker-wrap">
-                        <label for="strategySelector" class="field-hint" style="font-weight:600;">Editing:</label>
-                        <select id="strategySelector" class="search-input strategy-picker-select">
-                            ${state.strategies.map((s) => `
-                                <option value="${esc(s.id)}" ${s.id === state.selectedStrategyId ? "selected" : ""}>
-                                    ${esc(s.id)} (${esc(s.index)} · ${s.enabled ? "ON" : "OFF"})
-                                </option>
-                            `).join("")}
+                ${st.configTab === "strategy" ? `
+                    <div class="btn-row">
+                        <select id="strategySelector" class="picker-select" aria-label="Select strategy">
+                            ${st.strategies.map((s) => `<option value="${esc(s.id)}" ${s.id === st.selectedId ? "selected" : ""}>${esc(s.id)} (${esc(s.index)} · ${s.enabled ? "ON" : "OFF"})</option>`).join("")}
                         </select>
-                        <button type="button" class="btn btn-secondary btn-sm" data-action="open-add-strategy">+ New</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-action="add-strategy">+ New</button>
                     </div>
                 ` : ""}
             </div>
 
-            ${state.selectedConfigTab === "strategy" && draft ? `
-                <form class="card" id="strategyConfigForm" novalidate>
-                    <div class="card-header">
+            ${st.configTab === "strategy" && d ? `
+                <form class="card" id="configForm" novalidate>
+                    <div class="card-head">
                         <div>
-                            <h2 class="card-title">Strategy: <span class="mono">${esc(draft.id)}</span></h2>
-                            <p class="card-desc">Changes save to localStorage and sync to FastAPI (<code>PUT /strategies</code>) when connected.</p>
+                            <h2 class="card-title mono">${esc(d.id)}</h2>
+                            <p class="card-sub">Estimated order quantity: <strong>${estQty(d)}</strong> (${esc(d.lots)} lot × ${d.lot_size_override || INDEX_LOT_HINTS[d.index] || 50})</p>
                         </div>
-                        <div class="tag-row">
-                            <span class="tag tag-accent">Est. Qty: ${estimateQuantity(draft)}</span>
-                            ${state.strategies.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-action="confirm-delete-strategy" data-id="${esc(draft.id)}">Remove</button>` : ""}
-                        </div>
+                        ${st.strategies.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-strategy" data-id="${esc(d.id)}">Remove</button>` : ""}
                     </div>
-
                     <div class="form-grid">
-                        ${fieldHtml(
-                            "index",
-                            "Target Index",
-                            `<select id="cfg_index" name="index">
-                                ${SUPPORTED_INDICES.map((idx) => `<option value="${idx}" ${draft.index === idx ? "selected" : ""}>${idx} (std lot ${INDEX_LOT_HINTS[idx]})</option>`).join("")}
-                            </select>`,
-                            "Spot index tracked for ORB range",
-                        )}
-                        ${fieldHtml(
-                            "lots",
-                            "Number of Lots",
-                            `<input id="cfg_lots" name="lots" type="number" min="1" max="100" step="1" value="${esc(draft.lots)}" required>`,
-                            "Multiplied by Groww contract lot_size",
-                        )}
-                        ${fieldHtml(
-                            "lot_size_override",
-                            "Lot Size Override (Optional)",
-                            `<input id="cfg_lot_size_override" name="lot_size_override" type="number" min="1" step="1" placeholder="Auto from Groww" value="${esc(draft.lot_size_override ?? "")}">`,
-                            "Leave blank to use live Groww lot_size",
-                        )}
-                        ${fieldHtml(
-                            "strike_offset",
-                            "Strike Offset (0=ATM, 1=ITM)",
-                            `<input id="cfg_strike_offset" name="strike_offset" type="number" min="0" max="5" step="1" value="${esc(draft.strike_offset)}">`,
-                            "Steps ITM for CE (lower) / PE (higher)",
-                        )}
-                        ${fieldHtml(
-                            "window_minutes",
-                            "ORB Window (Minutes)",
-                            `<input id="cfg_window_minutes" name="param.window_minutes" type="number" min="5" max="60" step="5" value="${esc(draft.params.window_minutes)}">`,
-                            "15 = 09:15–09:30 IST, 30 = 09:15–09:45 IST",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "entry_mode",
-                            "Entry Trigger Mode",
-                            `<select id="cfg_entry_mode" name="param.entry_mode">
-                                <option value="candle_close" ${draft.params.entry_mode === "candle_close" ? "selected" : ""}>5m Candle Close + Volume</option>
-                                <option value="ltp_buffer" ${draft.params.entry_mode === "ltp_buffer" ? "selected" : ""}>Real-time LTP + Buffer</option>
-                            </select>`,
-                            "Strategy breakout confirmation mode",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "sl_mode",
-                            "Spot Invalidation SL Mode",
-                            `<select id="cfg_sl_mode" name="param.sl_mode">
-                                <option value="range" ${draft.params.sl_mode === "range" ? "selected" : ""}>Conservative (Opposite ORB Edge)</option>
-                                <option value="midpoint" ${draft.params.sl_mode === "midpoint" ? "selected" : ""}>Tight (ORB Midpoint)</option>
-                            </select>`,
-                            "Spot-level stop-loss rule",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "option_sl_pct",
-                            "Option Premium SL (%)",
-                            `<input id="cfg_option_sl_pct" name="param.option_sl_pct" type="number" min="1" max="80" step="0.5" value="${esc(draft.params.option_sl_pct)}">`,
-                            "Blueprint recommends 20% – 25%",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "risk_reward",
-                            "Take-Profit Ratio (1:N)",
-                            `<input id="cfg_risk_reward" name="param.risk_reward" type="number" min="0.5" max="10" step="0.1" value="${esc(draft.params.risk_reward)}">`,
-                            "Default 2.0 (1:2 Risk-to-Reward)",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "min_range_pct",
-                            "Min ORB Width (%)",
-                            `<input id="cfg_min_range_pct" name="param.min_range_pct" type="number" min="0" max="10" step="0.05" value="${esc(draft.params.min_range_pct)}">`,
-                            "Skips narrow chop (< 0.2%)",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "max_range_pct",
-                            "Max ORB Width (%)",
-                            `<input id="cfg_max_range_pct" name="param.max_range_pct" type="number" min="0.1" max="20" step="0.1" value="${esc(draft.params.max_range_pct)}">`,
-                            "Skips exhausted gaps (> 1.5%)",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "max_trades_per_day",
-                            "Max Trades / Day",
-                            `<input id="cfg_max_trades_per_day" name="param.max_trades_per_day" type="number" min="1" max="10" step="1" value="${esc(draft.params.max_trades_per_day)}">`,
-                            "Max 1 CE + 1 PE (2 total)",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "daily_max_loss",
-                            "Daily Max Loss Circuit Breaker (INR)",
-                            `<input id="cfg_daily_max_loss" name="param.daily_max_loss" type="number" max="0" step="100" value="${esc(draft.params.daily_max_loss)}">`,
-                            "Negative INR threshold (e.g. -2000)",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "entry_cutoff",
-                            "Entry Cutoff Time (IST)",
-                            `<input id="cfg_entry_cutoff" name="param.entry_cutoff" type="text" value="${esc(draft.params.entry_cutoff)}">`,
-                            "No new entries after 14:30 IST",
-                            true,
-                        )}
-                        ${fieldHtml(
-                            "square_off_time",
-                            "Hard Square-Off Time (IST)",
-                            `<input id="cfg_square_off_time" name="param.square_off_time" type="text" value="${esc(draft.params.square_off_time)}">`,
-                            "Exit MIS positions before 15:20",
-                            true,
-                        )}
+                        ${fld("index", "Index", `<select id="cfg_index" name="index">${SUPPORTED_INDICES.map((i) => `<option value="${i}" ${d.index === i ? "selected" : ""}>${i} (${INDEX_LOT_HINTS[i]}/lot)</option>`).join("")}</select>`)}
+                        ${fld("lots", "Lots", `<input id="cfg_lots" name="lots" type="number" min="1" max="100" value="${esc(d.lots)}">`, "Multiplied by live Groww lot size")}
+                        ${fld("lot_size_override", "Lot Size Override", `<input id="cfg_lot_size_override" name="lot_size_override" type="number" min="1" placeholder="Auto (${INDEX_LOT_HINTS[d.index]})" value="${esc(d.lot_size_override ?? "")}">`, "Blank = auto from Groww")}
+                        ${fld("strike_offset", "Strike Offset", `<input id="cfg_strike_offset" name="strike_offset" type="number" min="0" max="5" value="${esc(d.strike_offset)}">`, "0 = ATM, 1 = 1-step ITM")}
+                        ${fld("window_minutes", "ORB Window (min)", `<input id="cfg_window_minutes" name="param.window_minutes" type="number" min="5" max="60" step="5" value="${esc(d.params.window_minutes)}">`, "15 = 09:15–09:30 IST", true)}
+                        ${fld("entry_mode", "Entry Trigger", `<select id="cfg_entry_mode" name="param.entry_mode"><option value="candle_close" ${d.params.entry_mode === "candle_close" ? "selected" : ""}>5m Candle Close</option><option value="ltp_buffer" ${d.params.entry_mode === "ltp_buffer" ? "selected" : ""}>LTP + Buffer</option></select>`, "", true)}
+                        ${fld("sl_mode", "Spot SL Mode", `<select id="cfg_sl_mode" name="param.sl_mode"><option value="range" ${d.params.sl_mode === "range" ? "selected" : ""}>Opposite ORB Edge</option><option value="midpoint" ${d.params.sl_mode === "midpoint" ? "selected" : ""}>ORB Midpoint</option></select>`, "", true)}
+                        ${fld("option_sl_pct", "Option SL (%)", `<input id="cfg_option_sl_pct" name="param.option_sl_pct" type="number" min="1" max="80" step="0.5" value="${esc(d.params.option_sl_pct)}">`, "Recommended 20–25%", true)}
+                        ${fld("risk_reward", "Take-Profit (1:N)", `<input id="cfg_risk_reward" name="param.risk_reward" type="number" min="0.5" max="10" step="0.1" value="${esc(d.params.risk_reward)}">`, "Default 2.0", true)}
+                        ${fld("min_range_pct", "Min ORB %", `<input id="cfg_min_range_pct" name="param.min_range_pct" type="number" min="0" max="10" step="0.05" value="${esc(d.params.min_range_pct)}">`, "", true)}
+                        ${fld("max_range_pct", "Max ORB %", `<input id="cfg_max_range_pct" name="param.max_range_pct" type="number" min="0.1" max="20" step="0.1" value="${esc(d.params.max_range_pct)}">`, "", true)}
+                        ${fld("max_trades_per_day", "Max Trades / Day", `<input id="cfg_max_trades_per_day" name="param.max_trades_per_day" type="number" min="1" max="10" value="${esc(d.params.max_trades_per_day)}">`, "Max 1 CE + 1 PE", true)}
+                        ${fld("daily_max_loss", "Daily Max Loss (₹)", `<input id="cfg_daily_max_loss" name="param.daily_max_loss" type="number" max="0" step="100" value="${esc(d.params.daily_max_loss)}">`, "Negative INR cap", true)}
+                        ${fld("entry_cutoff", "Entry Cutoff (IST)", `<input id="cfg_entry_cutoff" name="param.entry_cutoff" type="text" value="${esc(d.params.entry_cutoff)}">`, "e.g. 14:30", true)}
+                        ${fld("square_off_time", "Square-Off (IST)", `<input id="cfg_square_off_time" name="param.square_off_time" type="text" value="${esc(d.params.square_off_time)}">`, "e.g. 15:15", true)}
                     </div>
-
-                    <div class="form-actions">
-                        <span class="field-hint">${state.draftDirty ? "Unsaved changes detected." : "All fields match saved configuration."}</span>
-                        <div class="tag-row">
-                            <button type="button" class="btn btn-ghost" data-action="discard-config" ${state.draftDirty ? "" : "disabled"}>Discard Changes</button>
-                            <button type="submit" class="btn btn-primary" ${state.draftDirty ? "" : "disabled"}>Save Configuration</button>
+                    <div class="form-foot">
+                        <span class="hint">${st.dirty ? "Unsaved changes ready." : "Synced with saved configuration."}</span>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn-ghost" data-action="discard" ${st.dirty ? "" : "disabled"}>Discard</button>
+                            <button type="submit" class="btn btn-primary" ${st.dirty ? "" : "disabled"}>Save Configuration</button>
                         </div>
                     </div>
                 </form>
-            ` : renderRuntimeTab(state)}
-        `;
-    }
-
-    function renderRuntimeTab(state) {
-        return `
-            <article class="card">
-                <div class="card-header">
-                    <div>
-                        <h2 class="card-title">Global Runtime &amp; Security Locks</h2>
-                        <p class="card-desc">Credentials and live-order gates are intentionally read-only in this portal and managed via <code>.env</code>.</p>
-                    </div>
-                    <span class="tag ${state.runtime.mode === "PAPER" ? "tag-success" : "tag-danger"}">${esc(state.runtime.mode)} MODE</span>
-                </div>
-                <div class="form-grid">
-                    <div class="field">
-                        <label for="rt_mode">Execution Safety Gate (.env)</label>
-                        <input id="rt_mode" type="text" value="${state.runtime.mode === "PAPER" ? "ENABLE_LIVE_ORDERS=false (Locked Safe)" : "ENABLE_LIVE_ORDERS=true"}" disabled>
-                        <span class="field-hint">Never editable via browser UI for safety.</span>
-                    </div>
-                    <div class="field">
-                        <label for="rt_file">Strategies Setup Path</label>
-                        <input id="rt_file" type="text" value="${esc(state.runtime.configFile)}" disabled>
-                        <span class="field-hint">Controlled by STRATEGIES_CONFIG_FILE</span>
-                    </div>
-                    <div class="field">
-                        <label for="rt_tz">Enforced Trading Clock</label>
-                        <input id="rt_tz" type="text" value="Asia/Kolkata (IST, UTC+05:30)" disabled>
-                        <span class="field-hint">Isolated from host VPS timezone</span>
-                    </div>
-                </div>
-            </article>
-        `;
-    }
-
-    function renderInspector(state) {
-        const exportObj = StorageAdapter.exportStrategiesPayload(state.strategies);
-        const jsonString = JSON.stringify(exportObj, null, 2);
-        const q = state.searchQuery.trim().toLowerCase();
-        const logs = state.auditLog.filter((l) =>
-            !q || `${l.action} ${l.target} ${l.detail} ${l.actor}`.toLowerCase().includes(q),
-        );
-
-        return `
-            <section class="two-col-grid">
+            ` : `
                 <article class="card">
-                    <div class="card-header">
+                    <div class="card-head">
                         <div>
-                            <h2 class="card-title">Live <code>config/strategies.json</code></h2>
-                            <p class="card-desc">Exact JSON schema consumed by <code>app/strategies/registry.py</code>.</p>
+                            <h2 class="card-title">Live Order Execution Gate</h2>
+                            <p class="card-sub">Stored in isolated <code>data/runtime_mode.json</code> (never modifies <code>.env</code> secrets). Switching back to PAPER is an instant kill-switch.</p>
                         </div>
-                        <div class="tag-row">
-                            <button type="button" class="btn btn-secondary btn-sm" data-action="copy-json">Copy</button>
-                            <button type="button" class="btn btn-secondary btn-sm" data-action="download-json">Download .json</button>
-                            <button type="button" class="btn btn-secondary btn-sm" data-action="import-json">Import .json</button>
-                            <button type="button" class="btn btn-danger btn-sm" data-action="confirm-reset">Reset</button>
-                        </div>
+                        <span class="tag ${st.runtime.enableLiveOrders ? "tag-live" : "tag-on"}">${st.runtime.mode}</span>
                     </div>
-                    <pre class="json-viewer" id="jsonViewer"><code>${esc(jsonString)}</code></pre>
+                    <div class="exec-box ${st.runtime.enableLiveOrders ? "is-live" : ""}">
+                        <div>
+                            <div class="row-name">${st.runtime.enableLiveOrders ? "LIVE ORDERS ENABLED" : "PAPER MODE (SIMULATED ONLY)"}</div>
+                            <div class="hint" style="margin-top:4px;">
+                                ${st.runtime.enableLiveOrders
+                                    ? "Active strategies will submit real Groww F&O MIS orders. Click to immediately revert to PAPER mode."
+                                    : "All broker order calls are blocked and simulated. Requires typing 'LIVE' to arm real execution."}
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            class="switch switch-danger"
+                            role="switch"
+                            aria-checked="${st.runtime.enableLiveOrders}"
+                            aria-label="Enable live orders"
+                            data-action="toggle-live-mode"
+                        ></button>
+                    </div>
+                    <div class="form-grid">
+                        <div class="field"><label>Strategies File</label><input type="text" value="${esc(st.runtime.configFile)}" disabled></div>
+                        <div class="field"><label>Trading Clock</label><input type="text" value="Asia/Kolkata (IST)" disabled></div>
+                        <div class="field"><label>Access Protection</label><input type="text" value="Cloudflare Zero Trust" disabled></div>
+                    </div>
                 </article>
+            `}
+        `;
+    }
 
+    function renderInspector(st) {
+        const json = JSON.stringify(Storage.exportPayload(st.strategies), null, 2);
+        const q = st.search.trim().toLowerCase();
+        const logs = st.auditLog.filter((l) => !q || `${l.action} ${l.target} ${l.detail}`.toLowerCase().includes(q));
+        return `
+            <section class="grid-equal">
                 <article class="card">
-                    <div class="card-header">
-                        <div>
-                            <h2 class="card-title">Configuration Audit Trail</h2>
-                            <p class="card-desc">Persisted history of toggles, parameter edits, simulations, and imports.</p>
-                        </div>
-                        <div class="tag-row">
-                            <span class="tag">${logs.length} events</span>
-                            <button type="button" class="btn btn-ghost btn-sm" data-action="clear-audit">Clear</button>
+                    <div class="card-head">
+                        <div><h2 class="card-title mono">config/strategies.json</h2><p class="card-sub">Live schema exported to engine.</p></div>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn-secondary btn-sm" data-action="copy-json">Copy</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-action="download-json">Export</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-action="import-json">Import</button>
+                            <button type="button" class="btn btn-danger btn-sm" data-action="reset-all">Reset</button>
                         </div>
                     </div>
-                    <div class="table-wrap" style="max-height:500px;overflow-y:auto;">
-                        ${logs.length ? `
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Timestamp (IST)</th>
-                                        <th>Action</th>
-                                        <th>Target &amp; Details</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${logs.map((l) => `
-                                        <tr>
-                                            <td class="mono">${esc(formatTime(l.timestamp))}</td>
-                                            <td><span class="tag">${esc(l.action)}</span></td>
-                                            <td>
-                                                <div class="mono">${esc(l.target)}</div>
-                                                <div class="field-hint">${esc(l.detail)}</div>
-                                            </td>
-                                        </tr>
-                                    `).join("")}
-                                </tbody>
-                            </table>
-                        ` : '<div class="empty-state">No audit events recorded yet.</div>'}
+                    <pre class="json-box"><code>${esc(json)}</code></pre>
+                </article>
+                <article class="card">
+                    <div class="card-head">
+                        <div><h2 class="card-title">Audit Log</h2><p class="card-sub">Persisted config &amp; mode changes.</p></div>
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="clear-audit">Clear</button>
+                    </div>
+                    <div class="table-wrap" style="max-height:460px;overflow-y:auto;">
+                        ${logs.length ? `<table><thead><tr><th>IST</th><th>Action</th><th>Detail</th></tr></thead><tbody>${logs.map((l) => `<tr><td class="mono">${esc(fmtTime(l.ts))}</td><td><span class="tag">${esc(l.action)}</span></td><td><span class="mono">${esc(l.target)}</span> — ${esc(l.detail)}</td></tr>`).join("")}</tbody></table>` : '<div class="empty">No events yet.</div>'}
                     </div>
                 </article>
             </section>
         `;
     }
 
-    /* ======================================================================
-       9. MASTER RENDER & SHELL SYNC
-       ====================================================================== */
-    function renderAll(state) {
-        // Theme & Sidebar state
-        document.documentElement.setAttribute("data-theme", state.ui.theme);
-        const themeBtn = document.getElementById("themeToggleBtn");
-        themeBtn.setAttribute("aria-pressed", state.ui.theme === "dark" ? "true" : "false");
+    function renderAll(st) {
+        document.documentElement.setAttribute("data-theme", st.ui.theme);
+        document.getElementById("themeToggleBtn").setAttribute("aria-pressed", String(st.ui.theme === "dark"));
+        document.getElementById("appShell").classList.toggle("is-collapsed", Boolean(st.ui.sidebarCollapsed));
+        document.getElementById("sidebarCollapseBtn").setAttribute("aria-expanded", String(!st.ui.sidebarCollapsed));
 
-        const shell = document.getElementById("appShell");
-        shell.classList.toggle("is-collapsed", Boolean(state.ui.sidebarCollapsed));
-        document.getElementById("sidebarCollapseBtn").setAttribute(
-            "aria-expanded",
-            state.ui.sidebarCollapsed ? "false" : "true",
-        );
-
-        // Navigation active states & counters (desktop sidebar + mobile bottom bar)
-        const activeCount = state.strategies.filter((s) => s.enabled).length;
+        const activeCount = st.strategies.filter((s) => s.enabled).length;
         document.getElementById("navActiveCount").textContent = String(activeCount);
-        document.getElementById("navDirtyDot").hidden = !state.draftDirty;
+        document.getElementById("mobileActiveCount").textContent = String(activeCount);
+        document.getElementById("navDirtyDot").hidden = !st.dirty;
+        document.getElementById("mobileDirtyDot").hidden = !st.dirty;
+        document.getElementById("dirtyBanner").hidden = !st.dirty;
 
-        const mobileCountEl = document.getElementById("mobileActiveCount");
-        if (mobileCountEl) mobileCountEl.textContent = String(activeCount);
-        const mobileDirtyEl = document.getElementById("mobileDirtyDot");
-        if (mobileDirtyEl) mobileDirtyEl.hidden = !state.draftDirty;
+        const live = Boolean(st.runtime.enableLiveOrders);
+        document.getElementById("liveRibbon").hidden = !live;
+        const sbMode = document.getElementById("sidebarModeBtn");
+        sbMode.classList.toggle("is-live", live);
+        sbMode.innerHTML = `<span class="dot ${live ? "dot-danger" : "dot-safe"}"></span><span class="nav-label">${live ? "LIVE ORDERS ON" : "PAPER MODE"}</span>`;
+        const tbMode = document.getElementById("topbarModeBtn");
+        tbMode.classList.toggle("is-live", live);
+        tbMode.innerHTML = `<span class="dot ${live ? "dot-danger" : "dot-safe"}"></span><span>${live ? "LIVE" : "PAPER"}</span>`;
 
-        document.querySelectorAll(".nav-item, .mobile-nav-item").forEach((btn) => {
-            const isActive = btn.dataset.view === state.activeView;
-            btn.classList.toggle("is-active", isActive);
-            if (isActive) btn.setAttribute("aria-current", "page");
-            else btn.removeAttribute("aria-current");
+        document.getElementById("pageTitle").textContent = VIEW_TITLES[st.activeView] || "Overview";
+        document.querySelectorAll(".nav-item, .mobile-nav-item").forEach((b) => {
+            const on = b.dataset.view === st.activeView;
+            b.classList.toggle("is-active", on);
+            if (on) b.setAttribute("aria-current", "page");
+            else b.removeAttribute("aria-current");
         });
 
-        // Header titles & status badge
-        const meta = VIEW_META[state.activeView] || VIEW_META.overview;
-        document.getElementById("pageTitle").textContent = meta.title;
-        document.getElementById("pageSubtitle").textContent = meta.subtitle;
-
-        const badge = document.getElementById("systemStatusBadge");
-        if (state.apiHealth.apiLive) {
-            badge.innerHTML = `<span class="status-dot dot-safe"></span><span>API Online · ${esc(state.runtime.mode)}</span>`;
-        } else {
-            badge.innerHTML = `<span class="status-dot dot-info"></span><span>Standalone · Local</span>`;
-        }
-
-        const safetyPill = document.getElementById("sidebarSafetyPill");
-        const isLive = state.runtime.mode === "LIVE";
-        safetyPill.classList.toggle("is-live", isLive);
-        safetyPill.innerHTML = `
-            <span class="status-dot ${isLive ? "dot-danger" : "dot-safe"}" aria-hidden="true"></span>
-            <span class="nav-label">${isLive ? "LIVE MODE ACTIVE" : "PAPER MODE LOCKED"}</span>
-        `;
-
-        // Dirty Banner
-        document.getElementById("dirtyBanner").hidden = !state.draftDirty;
-
-        // Main View Content
-        const container = document.getElementById("mainContent");
-        if (state.activeView === "overview") container.innerHTML = renderOverview(state);
-        else if (state.activeView === "flags") container.innerHTML = renderFlags(state);
-        else if (state.activeView === "config") container.innerHTML = renderConfig(state);
-        else if (state.activeView === "inspector") container.innerHTML = renderInspector(state);
+        const main = document.getElementById("mainContent");
+        if (st.activeView === "overview") main.innerHTML = renderOverview(st);
+        else if (st.activeView === "flags") main.innerHTML = renderFlags(st);
+        else if (st.activeView === "config") main.innerHTML = renderConfig(st);
+        else main.innerHTML = renderInspector(st);
     }
 
-    /* ======================================================================
-       10. ACTIONS & BACKEND SYNCHRONIZATION
-       ====================================================================== */
-    async function syncStrategiesToBackend(strategies) {
+    /* Actions */
+    function selectStrategy(id) {
+        const t = store.state.strategies.find((s) => s.id === id) || store.state.strategies[0];
+        store.state.selectedId = t ? t.id : "";
+        store.state.draft = t ? clone(t) : null;
+        store.state.dirty = false;
+        store.state.errors = {};
+    }
+
+    async function pushStrategies(list) {
         if (!store.state.apiHealth.connected) return false;
-        try {
-            const payload = StorageAdapter.exportStrategiesPayload(strategies);
-            await ApiAdapter.saveStrategies(payload);
-            return true;
-        } catch (err) {
-            showToast(`Saved locally; backend sync failed: ${err.message}`, "warn");
-            return false;
-        }
+        try { await Api.saveStrategies(Storage.exportPayload(list)); return true; }
+        catch (e) { toast(`Saved locally; API sync failed: ${e.message}`, "warn"); return false; }
     }
 
     async function syncFromApi({ silent = false } = {}) {
-        const health = await ApiAdapter.checkHealth();
-        store.state.apiHealth = health;
-        if (!health.connected) {
-            if (!silent) showToast("FastAPI backend unreachable; using local browser storage.", "info");
+        const h = await Api.health();
+        store.state.apiHealth = h;
+        if (!h.connected) { if (!silent) toast("Offline — using local storage.", "info"); return; }
+        try {
+            const data = await Api.getStrategies();
+            const live = Boolean(data.enable_live_orders);
+            store.state.runtime = { mode: live ? "LIVE" : "PAPER", enableLiveOrders: live, configFile: data.config_file || "config/strategies.json" };
+            if (Array.isArray(data.strategies) && data.strategies.length) {
+                store.state.strategies = data.strategies.map((s) => ({
+                    id: s.id, strategy: s.strategy, enabled: Boolean(s.enabled), index: s.index,
+                    exchange: s.exchange || "NSE", product: s.product || "MIS", lots: Number(s.lots || 1),
+                    lot_size_override: s.lot_size_override ?? null, strike_offset: Number(s.strike_offset || 0),
+                    params: { ...DEFAULT_STRATEGIES[0].params, ...(s.params || {}) },
+                }));
+                selectStrategy(store.state.selectedId || store.state.strategies[0].id);
+            }
+            if (!silent) toast("Synced with FastAPI.", "success");
+        } catch (e) { if (!silent) toast(`Sync failed: ${e.message}`, "error"); }
+    }
+
+    async function switchLiveMode(enableLive, confirmText = "") {
+        if (store.state.apiHealth.connected) {
+            const res = await Api.setMode(enableLive, confirmText);
+            store.state.runtime = { ...store.state.runtime, mode: res.mode, enableLiveOrders: Boolean(res.enable_live_orders) };
+        } else {
+            store.state.runtime = { ...store.state.runtime, mode: enableLive ? "LIVE" : "PAPER", enableLiveOrders: enableLive };
+        }
+        store.audit(enableLive ? "LIVE_MODE_ENABLED" : "PAPER_MODE_RESTORED", "runtime_mode", `enable_live_orders=${enableLive}`);
+        toast(enableLive ? "LIVE TRADING ENABLED — real orders active!" : "Switched safely back to PAPER mode.", enableLive ? "warn" : "success");
+    }
+
+    function openLiveModeDialog() {
+        if (store.state.runtime.enableLiveOrders) {
+            switchLiveMode(false).catch((e) => toast(e.message, "error"));
             return;
         }
-        try {
-            const data = await ApiAdapter.getStrategies();
-            const normalized = (data.strategies || []).map((s) => ({
-                id: s.id,
-                strategy: s.strategy,
-                enabled: Boolean(s.enabled),
-                index: s.index,
-                exchange: s.exchange || "NSE",
-                product: s.product || "MIS",
-                lots: Number(s.lots || 1),
-                lot_size_override: s.lot_size_override ?? null,
-                strike_offset: Number(s.strike_offset || 0),
-                params: {
-                    window_minutes: s.params?.window_minutes ?? 15,
-                    entry_cutoff: s.params?.entry_cutoff ?? "14:30",
-                    square_off_time: s.params?.square_off_time ?? "15:15",
-                    candle_interval_min: s.params?.candle_interval_min ?? 5,
-                    entry_mode: s.params?.entry_mode ?? "candle_close",
-                    buffer_pct: s.params?.buffer_pct ?? 0.0005,
-                    volume_multiplier: s.params?.volume_multiplier ?? 1.5,
-                    min_range_pct: s.params?.min_range_pct ?? 0.2,
-                    max_range_pct: s.params?.max_range_pct ?? 1.5,
-                    sl_mode: s.params?.sl_mode ?? "range",
-                    option_sl_pct: s.params?.option_sl_pct ?? 20.0,
-                    risk_reward: s.params?.risk_reward ?? 2.0,
-                    enable_trailing_sl: s.params?.enable_trailing_sl ?? true,
-                    max_trades_per_day: s.params?.max_trades_per_day ?? 2,
-                    daily_max_loss: s.params?.daily_max_loss ?? -2000.0,
-                },
-            }));
-            store.state.runtime = {
-                ...store.state.runtime,
-                mode: data.mode || "PAPER",
-                configFile: data.config_file || "config/strategies.json",
-            };
-            if (normalized.length) {
-                store.state.strategies = normalized;
-                selectStrategyForEdit(normalized[0].id);
-            }
-            if (!silent) showToast("Synced live configuration from FastAPI backend.", "success");
-        } catch (err) {
-            if (!silent) showToast(`API sync error: ${err.message}`, "error");
-        }
-    }
-
-    function selectStrategyForEdit(strategyId) {
-        const target = store.state.strategies.find((s) => s.id === strategyId) || store.state.strategies[0];
-        store.state.selectedStrategyId = target ? target.id : "";
-        store.state.draftStrategy = target ? deepClone(target) : null;
-        store.state.draftDirty = false;
-        store.state.draftErrors = {};
-    }
-
-    async function handleToggleStrategy(id) {
-        const updated = store.state.strategies.map((s) =>
-            s.id === id ? { ...s, enabled: !s.enabled } : s,
-        );
-        const changed = updated.find((s) => s.id === id);
-        store.state.strategies = updated;
-        if (store.state.selectedStrategyId === id && store.state.draftStrategy) {
-            store.state.draftStrategy = { ...store.state.draftStrategy, enabled: changed.enabled };
-        }
-        store.recordAudit(
-            changed.enabled ? "STRATEGY_ENABLED" : "STRATEGY_DISABLED",
-            id,
-            `Set enabled=${changed.enabled} for ${changed.index} (${changed.lots} lot).`,
-        );
-        const synced = await syncStrategiesToBackend(updated);
-        showToast(
-            `${id} ${changed.enabled ? "activated" : "deactivated"}${synced ? " & saved to strategies.json" : ""}.`,
-            "success",
-        );
-    }
-
-    function handleToggleFlag(key) {
-        const updated = store.state.featureFlags.map((f) =>
-            f.key === key ? { ...f, enabled: !f.enabled } : f,
-        );
-        const changed = updated.find((f) => f.key === key);
-        store.state.featureFlags = updated;
-        store.recordAudit(
-            changed.enabled ? "FLAG_ENABLED" : "FLAG_DISABLED",
-            key,
-            `${changed.name} set to ${changed.enabled}.`,
-        );
-        showToast(`${changed.name} ${changed.enabled ? "enabled" : "disabled"}.`, changed.enabled ? "success" : "warn");
-    }
-
-    async function handleSaveDraft() {
-        const draft = store.state.draftStrategy;
-        if (!draft) return;
-        const result = Validator.validateStrategy(draft, store.state.strategies, store.state.selectedStrategyId);
-        if (!result.valid) {
-            store.state.draftErrors = result.errors;
-            showToast("Please fix the highlighted validation errors before saving.", "error");
-            return;
-        }
-        const cleaned = deepClone(draft);
-        cleaned.lots = Number(cleaned.lots);
-        cleaned.lot_size_override = cleaned.lot_size_override === "" || cleaned.lot_size_override === null
-            ? null
-            : Number(cleaned.lot_size_override);
-        cleaned.strike_offset = Number(cleaned.strike_offset);
-        cleaned.params.window_minutes = Number(cleaned.params.window_minutes);
-        cleaned.params.min_range_pct = Number(cleaned.params.min_range_pct);
-        cleaned.params.max_range_pct = Number(cleaned.params.max_range_pct);
-        cleaned.params.option_sl_pct = Number(cleaned.params.option_sl_pct);
-        cleaned.params.risk_reward = Number(cleaned.params.risk_reward);
-        cleaned.params.max_trades_per_day = Number(cleaned.params.max_trades_per_day);
-        cleaned.params.daily_max_loss = Number(cleaned.params.daily_max_loss);
-
-        const updated = store.state.strategies.map((s) =>
-            s.id === store.state.selectedStrategyId ? cleaned : s,
-        );
-        store.state.strategies = updated;
-        store.state.draftStrategy = deepClone(cleaned);
-        store.state.draftDirty = false;
-        store.state.draftErrors = {};
-        store.recordAudit(
-            "CONFIG_SAVED",
-            cleaned.id,
-            `Updated ${cleaned.index} (${cleaned.lots} lots, ${cleaned.params.window_minutes}m ORB, SL ${cleaned.params.option_sl_pct}%).`,
-        );
-        const synced = await syncStrategiesToBackend(updated);
-        showToast(
-            `Saved configuration for ${cleaned.id}${synced ? " (synced to strategies.json)" : ""}.`,
-            "success",
-        );
-    }
-
-    function handleDiscardDraft() {
-        selectStrategyForEdit(store.state.selectedStrategyId);
-        showToast("Discarded unsaved configuration changes.", "info");
-    }
-
-    async function handleSimulateStrategy(strategyId) {
-        store.state.simLoadingId = strategyId;
-        try {
-            let result;
-            if (store.state.apiHealth.connected) {
-                result = await ApiAdapter.simulateStrategy(strategyId);
-            } else {
-                // Deterministic local simulation preview when running offline
-                const s = store.state.strategies.find((x) => x.id === strategyId);
-                const qty = estimateQuantity(s);
-                const base = s.index === "SENSEX" ? 79000 : s.index === "BANKNIFTY" ? 52000 : 24000;
-                const cePnl = Math.round(71.5 * qty * 100) / 100;
-                const pePnl = Math.round(11.0 * qty * 100) / 100;
-                result = {
-                    mode: "PAPER_SIMULATION_OFFLINE",
-                    strategy_id: s.id,
-                    opening_range: { low: base + 20, high: base + 120 },
-                    trades_today: 2,
-                    realized_pnl: cePnl + pePnl,
-                    trade_history: [
-                        { option_type: "CE", trading_symbol: `${s.index}26D22${base + 150}CE`, exit_reason: "TARGET_1TO2_HIT", pnl: cePnl },
-                        { option_type: "PE", trading_symbol: `${s.index}26D22${base}PE`, exit_reason: "HARD_SQUARE_OFF_1515_IST", pnl: pePnl },
-                    ],
-                };
-            }
-            store.state.simResults = { ...store.state.simResults, [strategyId]: result };
-            store.recordAudit(
-                "PAPER_SIMULATION",
-                strategyId,
-                `Executed ${result.trades_today} paper trades · Sim PnL ${formatINR(result.realized_pnl)}.`,
-            );
-            showToast(`Simulation complete for ${strategyId}: ${formatINR(result.realized_pnl)}.`, "success");
-        } catch (err) {
-            showToast(`Simulation failed: ${err.message}`, "error");
-        } finally {
-            store.state.simLoadingId = null;
-        }
-    }
-
-    function openAddStrategyModal() {
+        const active = store.state.strategies.filter((s) => s.enabled);
+        const summary = active.length
+            ? active.map((s) => `<li><code>${esc(s.id)}</code> — ${esc(s.exchange)}:${esc(s.index)}, <strong>${s.lots} lot (${estQty(s)} qty)</strong>, max loss ${fmtINR(s.params.daily_max_loss)}</li>`).join("")
+            : "<li>No strategies currently enabled.</li>";
         Modal.open({
-            title: "Add New Strategy Instance",
-            bodyHtml: `
+            title: "Enable Live Order Execution?",
+            body: `
+                <p class="hint" style="font-size:13px;color:var(--text-2);margin:0;">Enabling <strong>LIVE</strong> mode allows active strategies to place real Groww F&amp;O orders:</p>
+                <ul style="margin:0;padding-left:18px;font-size:12.5px;">${summary}</ul>
                 <div class="field">
-                    <label for="newStratId">Strategy Instance ID</label>
-                    <input id="newStratId" type="text" placeholder="e.g. orb_finnifty" autocomplete="off">
-                    <span class="field-hint">Unique ID using letters, numbers, '-' or '_'</span>
+                    <label for="liveConfirmInput">Type <code>LIVE</code> to confirm</label>
+                    <input id="liveConfirmInput" type="text" placeholder="LIVE" autocomplete="off">
+                    <span class="err" id="liveConfirmErr"></span>
                 </div>
-                <div class="field">
-                    <label for="newStratIndex">Target Index</label>
-                    <select id="newStratIndex">
-                        ${SUPPORTED_INDICES.map((i) => `<option value="${i}">${i} (std lot ${INDEX_LOT_HINTS[i]})</option>`).join("")}
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="newStratLots">Number of Lots</label>
-                    <input id="newStratLots" type="number" min="1" max="100" value="1">
-                </div>
-                <div id="newStratErr" class="field-error"></div>
             `,
-            footerHtml: `
-                <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
-                <button type="button" class="btn btn-primary" id="confirmAddStratBtn">Create Strategy</button>
+            footer: `
+                <button type="button" class="btn btn-ghost" data-close-modal="1">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirmLiveBtn">Enable Live Orders</button>
             `,
             onMount() {
-                document.getElementById("newStratId").focus();
-                document.getElementById("confirmAddStratBtn").addEventListener("click", async () => {
-                    const id = document.getElementById("newStratId").value.trim();
-                    const index = document.getElementById("newStratIndex").value;
-                    const lots = Number(document.getElementById("newStratLots").value);
-                    const candidate = {
-                        ...deepClone(DEFAULT_STRATEGIES[0]),
-                        id,
-                        index,
-                        exchange: index === "SENSEX" ? "BSE" : "NSE",
-                        lots,
-                        enabled: false,
-                    };
-                    const check = Validator.validateStrategy(candidate, store.state.strategies);
-                    if (!check.valid) {
-                        document.getElementById("newStratErr").textContent = Object.values(check.errors)[0];
+                const inp = document.getElementById("liveConfirmInput");
+                inp.focus();
+                document.getElementById("confirmLiveBtn").addEventListener("click", async () => {
+                    if (inp.value.trim().toUpperCase() !== "LIVE") {
+                        document.getElementById("liveConfirmErr").textContent = "Please type LIVE exactly.";
                         return;
                     }
-                    const updated = [...store.state.strategies, candidate];
-                    store.state.strategies = updated;
-                    selectStrategyForEdit(candidate.id);
-                    store.recordAudit("STRATEGY_ADDED", candidate.id, `Added disabled ORB strategy on ${index} (${lots} lot).`);
-                    await syncStrategiesToBackend(updated);
-                    Modal.close();
-                    showToast(`Created strategy '${candidate.id}' (disabled by default).`, "success");
+                    try {
+                        await switchLiveMode(true, "LIVE");
+                        Modal.close();
+                    } catch (e) {
+                        document.getElementById("liveConfirmErr").textContent = e.message;
+                    }
                 });
             },
         });
     }
 
-    function openDeleteStrategyModal(strategyId) {
+    async function saveDraft() {
+        const d = store.state.draft;
+        if (!d) return;
+        const c = Validator.validate(d, store.state.strategies, store.state.selectedId);
+        if (!c.valid) { store.state.errors = c.errors; toast("Fix validation errors first.", "error"); return; }
+        const clean = clone(d);
+        clean.lots = Number(clean.lots);
+        clean.lot_size_override = clean.lot_size_override === "" || clean.lot_size_override === null ? null : Number(clean.lot_size_override);
+        clean.strike_offset = Number(clean.strike_offset);
+        for (const k of ["window_minutes", "min_range_pct", "max_range_pct", "option_sl_pct", "risk_reward", "max_trades_per_day", "daily_max_loss"]) {
+            clean.params[k] = Number(clean.params[k]);
+        }
+        const next = store.state.strategies.map((s) => (s.id === store.state.selectedId ? clean : s));
+        store.state.strategies = next;
+        store.state.draft = clone(clean);
+        store.state.dirty = false;
+        store.state.errors = {};
+        store.audit("CONFIG_SAVED", clean.id, `${clean.index} ${clean.lots} lot (${estQty(clean)} qty).`);
+        const ok = await pushStrategies(next);
+        toast(`Saved ${clean.id}${ok ? " to server" : ""}.`, "success");
+    }
+
+    function openAddModal() {
         Modal.open({
-            title: `Remove '${strategyId}'?`,
-            bodyHtml: `<p class="feature-desc">This removes <code>${esc(strategyId)}</code> from <code>config/strategies.json</code>. Existing CSV logs in <code>data/</code> are preserved.</p>`,
-            footerHtml: `
-                <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
-                <button type="button" class="btn btn-danger" id="confirmDeleteStratBtn">Remove Strategy</button>
+            title: "Add Strategy Instance",
+            body: `
+                <div class="field"><label for="newId">Strategy ID</label><input id="newId" type="text" placeholder="orb_finnifty"></div>
+                <div class="field"><label for="newIdx">Index</label><select id="newIdx">${SUPPORTED_INDICES.map((i) => `<option value="${i}">${i} (${INDEX_LOT_HINTS[i]}/lot)</option>`).join("")}</select></div>
+                <div class="field"><label for="newLots">Lots</label><input id="newLots" type="number" min="1" max="100" value="1"></div>
+                <span class="err" id="newErr"></span>
             `,
+            footer: `<button type="button" class="btn btn-ghost" data-close-modal="1">Cancel</button><button type="button" class="btn btn-primary" id="doAddBtn">Create</button>`,
             onMount() {
-                document.getElementById("confirmDeleteStratBtn").addEventListener("click", async () => {
-                    const updated = store.state.strategies.filter((s) => s.id !== strategyId);
-                    store.state.strategies = updated;
-                    selectStrategyForEdit(updated[0]?.id || "");
-                    store.recordAudit("STRATEGY_REMOVED", strategyId, "Removed strategy instance from configuration.");
-                    await syncStrategiesToBackend(updated);
+                document.getElementById("newId").focus();
+                document.getElementById("doAddBtn").addEventListener("click", async () => {
+                    const id = document.getElementById("newId").value.trim();
+                    const index = document.getElementById("newIdx").value;
+                    const lots = Number(document.getElementById("newLots").value);
+                    const item = { ...clone(DEFAULT_STRATEGIES[0]), id, index, exchange: index === "SENSEX" ? "BSE" : "NSE", lots, enabled: false };
+                    const c = Validator.validate(item, store.state.strategies);
+                    if (!c.valid) { document.getElementById("newErr").textContent = Object.values(c.errors)[0]; return; }
+                    const next = [...store.state.strategies, item];
+                    store.state.strategies = next;
+                    selectStrategy(id);
+                    store.audit("STRATEGY_ADDED", id, `${index} (${lots} lot) created.`);
+                    await pushStrategies(next);
                     Modal.close();
-                    showToast(`Removed strategy '${strategyId}'.`, "warn");
+                    toast(`Added ${id}.`, "success");
                 });
             },
         });
     }
 
-    function openResetModal() {
-        Modal.open({
-            title: "Reset Portal to Defaults?",
-            bodyHtml: `<p class="feature-desc">This restores the default <code>orb_nifty</code> and <code>orb_banknifty</code> configuration, feature flags, and audit log in local storage.</p>`,
-            footerHtml: `
-                <button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>
-                <button type="button" class="btn btn-danger" id="confirmResetBtn">Reset to Defaults</button>
-            `,
-            onMount() {
-                document.getElementById("confirmResetBtn").addEventListener("click", async () => {
-                    const fresh = StorageAdapter.reset();
-                    store.state.ui = fresh.ui;
-                    store.state.strategies = fresh.strategies;
-                    store.state.featureFlags = fresh.featureFlags;
-                    store.state.auditLog = fresh.auditLog;
-                    selectStrategyForEdit(fresh.strategies[0].id);
-                    await syncStrategiesToBackend(fresh.strategies);
-                    Modal.close();
-                    showToast("Configuration reset to defaults.", "warn");
-                });
-            },
-        });
-    }
-
-    /* ======================================================================
-       11. EVENT WIRING (Delegated, Accessible, Zero Inline Handlers)
-       ====================================================================== */
+    /* Events */
     function bindEvents() {
-        // Sidebar & mobile bottom bar navigation
-        document.querySelectorAll(".nav-item, .mobile-nav-item").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                store.state.activeView = btn.dataset.view;
-                closeMobileSidebar();
-                window.scrollTo({ top: 0, behavior: "smooth" });
-            });
-        });
+        const sidebar = document.getElementById("sidebar");
+        const backdrop = document.getElementById("sidebarBackdrop");
+        const mobileBtn = document.getElementById("mobileMenuBtn");
+        const closeNav = () => { sidebar.classList.remove("is-mobile-open"); backdrop.hidden = true; mobileBtn.setAttribute("aria-expanded", "false"); };
 
-        // Sidebar collapse (desktop)
+        document.querySelectorAll(".nav-item, .mobile-nav-item").forEach((b) => b.addEventListener("click", () => {
+            store.state.activeView = b.dataset.view;
+            closeNav();
+            scrollTo({ top: 0, behavior: "smooth" });
+        }));
         document.getElementById("sidebarCollapseBtn").addEventListener("click", () => {
             store.state.ui = { ...store.state.ui, sidebarCollapsed: !store.state.ui.sidebarCollapsed };
         });
-
-        // Mobile sidebar drawer
-        const mobileBtn = document.getElementById("mobileMenuBtn");
-        const sidebar = document.getElementById("sidebar");
-        const backdrop = document.getElementById("sidebarBackdrop");
-        const closeMobileSidebar = () => {
-            sidebar.classList.remove("is-mobile-open");
-            backdrop.hidden = true;
-            mobileBtn.setAttribute("aria-expanded", "false");
-        };
         mobileBtn.addEventListener("click", () => {
             const open = !sidebar.classList.contains("is-mobile-open");
             sidebar.classList.toggle("is-mobile-open", open);
             backdrop.hidden = !open;
-            mobileBtn.setAttribute("aria-expanded", open ? "true" : "false");
+            mobileBtn.setAttribute("aria-expanded", String(open));
         });
-        backdrop.addEventListener("click", closeMobileSidebar);
-
-        // Theme toggle
+        backdrop.addEventListener("click", closeNav);
         document.getElementById("themeToggleBtn").addEventListener("click", () => {
-            const nextTheme = store.state.ui.theme === "dark" ? "light" : "dark";
-            store.state.ui = { ...store.state.ui, theme: nextTheme };
+            store.state.ui = { ...store.state.ui, theme: store.state.ui.theme === "dark" ? "light" : "dark" };
         });
-
-        // Global search
-        document.getElementById("globalSearch").addEventListener("input", (e) => {
-            store.state.searchQuery = e.target.value;
-        });
-
-        // Sync API button
+        document.getElementById("globalSearch").addEventListener("input", (e) => { store.state.search = e.target.value; });
         document.getElementById("syncApiBtn").addEventListener("click", () => syncFromApi());
-
-        // Dirty banner buttons
-        document.getElementById("bannerSaveBtn").addEventListener("click", handleSaveDraft);
-        document.getElementById("bannerDiscardBtn").addEventListener("click", handleDiscardDraft);
-
-        // Modal close handlers
+        document.getElementById("topbarModeBtn").addEventListener("click", openLiveModeDialog);
+        document.getElementById("sidebarModeBtn").addEventListener("click", openLiveModeDialog);
+        document.getElementById("ribbonKillBtn").addEventListener("click", () => switchLiveMode(false).catch((e) => toast(e.message, "error")));
+        document.getElementById("bannerSaveBtn").addEventListener("click", saveDraft);
+        document.getElementById("bannerDiscardBtn").addEventListener("click", () => { selectStrategy(store.state.selectedId); toast("Changes discarded.", "info"); });
         document.getElementById("modalCloseBtn").addEventListener("click", Modal.close);
-        document.getElementById("modalOverlay").addEventListener("click", (e) => {
-            if (e.target.id === "modalOverlay" || e.target.dataset.action === "close-modal") {
-                Modal.close();
-            }
-        });
-        document.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") {
-                Modal.close();
-                closeMobileSidebar();
-            }
-        });
+        document.getElementById("modalOverlay").addEventListener("click", (e) => { if (e.target.id === "modalOverlay" || e.target.dataset.closeModal) Modal.close(); });
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape") { Modal.close(); closeNav(); } });
 
-        // JSON file import handler
         document.getElementById("jsonFileInput").addEventListener("change", async (e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (!file) return;
             try {
-                const text = await file.text();
-                const parsed = JSON.parse(text);
-                const check = Validator.validateImportedPayload(parsed);
-                if (!check.valid) {
-                    showToast(check.message, "error");
-                    return;
-                }
+                const parsed = JSON.parse(await file.text());
+                const c = Validator.validateImport(parsed);
+                if (!c.valid) { toast(c.message, "error"); return; }
                 store.state.strategies = parsed.strategies;
-                selectStrategyForEdit(parsed.strategies[0].id);
-                store.recordAudit("JSON_IMPORTED", file.name, `Imported ${parsed.strategies.length} strategy entries.`);
-                await syncStrategiesToBackend(parsed.strategies);
-                showToast(`Imported ${parsed.strategies.length} strategies from ${file.name}.`, "success");
-            } catch (err) {
-                showToast(`Invalid JSON file: ${err.message}`, "error");
-            }
+                selectStrategy(parsed.strategies[0].id);
+                store.audit("JSON_IMPORTED", file.name, `${parsed.strategies.length} strategies loaded.`);
+                await pushStrategies(parsed.strategies);
+                toast(`Imported ${file.name}.`, "success");
+            } catch (err) { toast(`Invalid JSON: ${err.message}`, "error"); }
         });
 
-        // Delegated clicks inside main content
         const main = document.getElementById("mainContent");
         main.addEventListener("click", async (e) => {
-            const target = e.target.closest("[data-action]");
-            if (!target) return;
-            const action = target.dataset.action;
-
-            if (action === "toggle-strategy") await handleToggleStrategy(target.dataset.id);
-            else if (action === "toggle-flag") handleToggleFlag(target.dataset.key);
-            else if (action === "simulate-strategy") await handleSimulateStrategy(target.dataset.id);
-            else if (action === "open-add-strategy") openAddStrategyModal();
-            else if (action === "confirm-delete-strategy") openDeleteStrategyModal(target.dataset.id);
-            else if (action === "confirm-reset") openResetModal();
-            else if (action === "discard-config") handleDiscardDraft();
-            else if (action === "goto-view") store.state.activeView = target.dataset.view;
-            else if (action === "set-flag-filter") store.state.flagStatusFilter = target.dataset.filter;
-            else if (action === "set-config-tab") store.state.selectedConfigTab = target.dataset.tab;
-            else if (action === "edit-strategy") {
-                selectStrategyForEdit(target.dataset.id);
-                store.state.activeView = "config";
-                store.state.selectedConfigTab = "strategy";
-            } else if (action === "copy-json") {
-                const txt = JSON.stringify(StorageAdapter.exportStrategiesPayload(store.state.strategies), null, 2);
-                await navigator.clipboard.writeText(txt);
-                showToast("Copied strategies.json to clipboard.", "success");
-            } else if (action === "download-json") {
-                const txt = JSON.stringify(StorageAdapter.exportStrategiesPayload(store.state.strategies), null, 2);
-                const blob = new Blob([txt], { type: "application/json" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "strategies.json";
-                a.click();
-                URL.revokeObjectURL(url);
-                showToast("Downloaded strategies.json.", "success");
-            } else if (action === "import-json") {
-                document.getElementById("jsonFileInput").click();
-            } else if (action === "clear-audit") {
-                store.state.auditLog = [];
-                showToast("Cleared audit history.", "info");
-            }
-        });
-
-        // Delegated form inputs & submit in System Configuration
-        main.addEventListener("change", (e) => {
-            if (e.target.id === "strategySelector") {
-                selectStrategyForEdit(e.target.value);
-                return;
-            }
-            if (e.target.closest("#strategyConfigForm")) {
-                handleDraftFieldChange(e.target, { rerender: true });
-            }
-        });
-
-        main.addEventListener("input", (e) => {
-            if (e.target.closest("#strategyConfigForm") && e.target.tagName === "INPUT") {
-                handleDraftFieldChange(e.target, { rerender: false });
-            }
-        });
-
-        main.addEventListener("submit", (e) => {
-            if (e.target.id === "strategyConfigForm") {
-                e.preventDefault();
-                handleSaveDraft();
-            }
-        });
-    }
-
-    function handleDraftFieldChange(el, { rerender = true } = {}) {
-        if (!el.name || !store.state.draftStrategy) return;
-        const draft = deepClone(store.state.draftStrategy);
-        if (el.name.startsWith("param.")) {
-            const key = el.name.slice(6);
-            draft.params[key] = el.type === "number" ? (el.value === "" ? "" : Number(el.value)) : el.value;
-        } else {
-            draft[el.name] = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
-            if (el.name === "index") {
-                draft.exchange = el.value === "SENSEX" ? "BSE" : "NSE";
-            }
-        }
-        const check = Validator.validateStrategy(draft, store.state.strategies, store.state.selectedStrategyId);
-        if (rerender) {
-            store.state.draftStrategy = draft;
-            store.state.draftDirty = true;
-            store.state.draftErrors = check.errors;
-            return;
-        }
-        // Mutate draft without clobbering focused input while typing
-        const activeId = el.id;
-        const selStart = typeof el.selectionStart === "number" ? el.selectionStart : null;
-        store.state.draftStrategy = draft;
-        store.state.draftDirty = true;
-        store.state.draftErrors = check.errors;
-        const nextEl = document.getElementById(activeId);
-        if (nextEl) {
-            nextEl.focus();
-            if (selStart !== null && typeof nextEl.setSelectionRange === "function") {
+            const el = e.target.closest("[data-action]");
+            if (!el) return;
+            const act = el.dataset.action;
+            if (act === "toggle-strategy") {
+                const id = el.dataset.id;
+                const next = store.state.strategies.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s));
+                const ch = next.find((s) => s.id === id);
+                store.state.strategies = next;
+                if (store.state.selectedId === id && store.state.draft) store.state.draft = { ...store.state.draft, enabled: ch.enabled };
+                store.audit(ch.enabled ? "ENABLED" : "DISABLED", id, `${ch.index} (${ch.lots} lot)`);
+                const ok = await pushStrategies(next);
+                toast(`${id} ${ch.enabled ? "enabled" : "disabled"}${ok ? " & synced" : ""}.`, "success");
+            } else if (act === "toggle-flag") {
+                const k = el.dataset.key;
+                const next = store.state.featureFlags.map((f) => (f.key === k ? { ...f, enabled: !f.enabled } : f));
+                const ch = next.find((f) => f.key === k);
+                store.state.featureFlags = next;
+                store.audit(ch.enabled ? "FLAG_ON" : "FLAG_OFF", k, ch.name);
+                toast(`${ch.name} ${ch.enabled ? "on" : "off"}.`, ch.enabled ? "success" : "warn");
+            } else if (act === "toggle-live-mode") {
+                openLiveModeDialog();
+            } else if (act === "simulate") {
+                const id = el.dataset.id;
+                store.state.simBusy = id;
                 try {
-                    nextEl.setSelectionRange(selStart, selStart);
-                } catch {
-                    // Number inputs do not support setSelectionRange in all browsers
+                    let res;
+                    if (store.state.apiHealth.connected) res = await Api.simulate(id);
+                    else {
+                        const s = store.state.strategies.find((x) => x.id === id);
+                        const qty = estQty(s);
+                        const base = s.index === "SENSEX" ? 79000 : s.index === "BANKNIFTY" ? 52000 : 24000;
+                        res = { opening_range: { low: base + 20, high: base + 120 }, trades_today: 2, realized_pnl: Math.round(82.5 * qty), trade_history: [{ option_type: "CE", trading_symbol: `${s.index}CE`, exit_reason: "TARGET_1TO2_HIT" }, { option_type: "PE", trading_symbol: `${s.index}PE`, exit_reason: "HARD_SQUARE_OFF_1515_IST" }] };
+                    }
+                    store.state.sims = { ...store.state.sims, [id]: res };
+                    store.audit("SIMULATED", id, `${res.trades_today} trades · ${fmtINR(res.realized_pnl)}`);
+                    toast(`${id} sim: ${fmtINR(res.realized_pnl)}`, "success");
+                } catch (err) { toast(`Sim failed: ${err.message}`, "error"); }
+                finally { store.state.simBusy = null; }
+            } else if (act === "edit-strategy") {
+                selectStrategy(el.dataset.id);
+                store.state.activeView = "config";
+                store.state.configTab = "strategy";
+            } else if (act === "add-strategy") openAddModal();
+            else if (act === "delete-strategy") {
+                const id = el.dataset.id;
+                Modal.open({
+                    title: `Remove ${id}?`,
+                    body: `<p class="hint" style="font-size:13px;margin:0;">Removes <code>${esc(id)}</code> from <code>config/strategies.json</code>.</p>`,
+                    footer: `<button type="button" class="btn btn-ghost" data-close-modal="1">Cancel</button><button type="button" class="btn btn-danger" id="doDelBtn">Remove</button>`,
+                    onMount() {
+                        document.getElementById("doDelBtn").addEventListener("click", async () => {
+                            const next = store.state.strategies.filter((s) => s.id !== id);
+                            store.state.strategies = next;
+                            selectStrategy(next[0]?.id || "");
+                            store.audit("REMOVED", id, "Removed from strategies.json.");
+                            await pushStrategies(next);
+                            Modal.close();
+                            toast(`Removed ${id}.`, "warn");
+                        });
+                    },
+                });
+            } else if (act === "discard") { selectStrategy(store.state.selectedId); toast("Discarded.", "info"); }
+            else if (act === "goto") store.state.activeView = el.dataset.view;
+            else if (act === "flag-filter") store.state.flagFilter = el.dataset.filter;
+            else if (act === "config-tab") store.state.configTab = el.dataset.tab;
+            else if (act === "copy-json") {
+                await navigator.clipboard.writeText(JSON.stringify(Storage.exportPayload(store.state.strategies), null, 2));
+                toast("Copied JSON.", "success");
+            } else if (act === "download-json") {
+                const b = new Blob([JSON.stringify(Storage.exportPayload(store.state.strategies), null, 2)], { type: "application/json" });
+                const u = URL.createObjectURL(b);
+                const a = document.createElement("a"); a.href = u; a.download = "strategies.json"; a.click();
+                URL.revokeObjectURL(u);
+                toast("Exported strategies.json.", "success");
+            } else if (act === "import-json") document.getElementById("jsonFileInput").click();
+            else if (act === "clear-audit") { store.state.auditLog = []; toast("Audit cleared.", "info"); }
+            else if (act === "reset-all") {
+                Modal.open({
+                    title: "Reset Defaults?",
+                    body: `<p class="hint" style="font-size:13px;margin:0;">Restores default NIFTY, BANKNIFTY, and SENSEX strategy presets.</p>`,
+                    footer: `<button type="button" class="btn btn-ghost" data-close-modal="1">Cancel</button><button type="button" class="btn btn-danger" id="doResetBtn">Reset</button>`,
+                    onMount() {
+                        document.getElementById("doResetBtn").addEventListener("click", async () => {
+                            const f = Storage.reset();
+                            store.state.strategies = f.strategies;
+                            store.state.featureFlags = f.featureFlags;
+                            store.state.auditLog = f.auditLog;
+                            selectStrategy(f.strategies[0].id);
+                            await pushStrategies(f.strategies);
+                            Modal.close();
+                            toast("Reset to defaults.", "warn");
+                        });
+                    },
+                });
+            }
+        });
+
+        const updateField = (el, preserveFocus) => {
+            if (!el.name || !store.state.draft) return;
+            const d = clone(store.state.draft);
+            if (el.name.startsWith("param.")) {
+                const k = el.name.slice(6);
+                d.params[k] = el.type === "number" ? (el.value === "" ? "" : Number(el.value)) : el.value;
+            } else {
+                d[el.name] = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value;
+                if (el.name === "index") d.exchange = el.value === "SENSEX" ? "BSE" : "NSE";
+            }
+            const id = el.id;
+            const pos = typeof el.selectionStart === "number" ? el.selectionStart : null;
+            store.state.draft = d;
+            store.state.dirty = true;
+            store.state.errors = Validator.validate(d, store.state.strategies, store.state.selectedId).errors;
+            if (preserveFocus) {
+                const next = document.getElementById(id);
+                if (next) {
+                    next.focus();
+                    if (pos !== null && typeof next.setSelectionRange === "function") {
+                        try { next.setSelectionRange(pos, pos); } catch {}
+                    }
                 }
             }
-        }
+        };
+
+        main.addEventListener("change", (e) => {
+            if (e.target.id === "strategySelector") { selectStrategy(e.target.value); return; }
+            if (e.target.closest("#configForm")) updateField(e.target, false);
+        });
+        main.addEventListener("input", (e) => {
+            if (e.target.closest("#configForm") && e.target.tagName === "INPUT") updateField(e.target, true);
+        });
+        main.addEventListener("submit", (e) => {
+            if (e.target.id === "configForm") { e.preventDefault(); saveDraft(); }
+        });
     }
 
-    /* ======================================================================
-       12. BOOTSTRAP
-       ====================================================================== */
+    function startClock() {
+        const el = document.getElementById("istClock");
+        const tick = () => {
+            el.textContent = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) + " IST";
+        };
+        tick();
+        setInterval(tick, 1000);
+    }
+
     store.subscribe(renderAll);
     bindEvents();
+    startClock();
     renderAll(store.state);
     syncFromApi({ silent: true });
 })();

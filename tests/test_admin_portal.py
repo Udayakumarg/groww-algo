@@ -1,4 +1,4 @@
-"""Tests for the zero-dependency Admin Portal static assets and PUT /strategies API."""
+"""Tests for Admin Portal static assets, PUT /strategies, and guarded /runtime/mode API."""
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ def test_admin_portal_static_assets_served() -> None:
     assert r_html.status_code == 200
     assert "Groww Algo — Admin Portal" in r_html.text
     assert r_css.status_code == 200
-    assert "--bg-canvas" in r_css.text
+    assert "--bg:" in r_css.text
     assert r_js.status_code == 200
-    assert "StorageAdapter" in r_js.text
+    assert "/runtime/mode" in r_js.text
 
 
 def test_put_strategies_persists_and_validates(tmp_path: Path) -> None:
@@ -108,3 +108,43 @@ def test_put_strategies_persists_and_validates(tmp_path: Path) -> None:
 
     assert r_bad.status_code == 422
     assert "Duplicate strategy id" in r_bad.json()["detail"]
+
+
+def test_runtime_live_order_toggle_requires_confirmation_and_supports_kill_switch(
+    tmp_path: Path,
+) -> None:
+    app = create_app(
+        Settings(_env_file=None, data_dir=str(tmp_path / "data")),
+        database_probe=lambda: None,
+    )
+
+    async def exercise() -> tuple[
+        httpx.Response, httpx.Response, httpx.Response, httpx.Response
+    ]:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            r_init = await client.get("/runtime/mode")
+            r_unconfirmed = await client.post("/runtime/mode", json={"enable_live_orders": True})
+            r_live = await client.post(
+                "/runtime/mode", json={"enable_live_orders": True, "confirm": "LIVE"}
+            )
+            r_kill = await client.post("/runtime/mode", json={"enable_live_orders": False})
+            return r_init, r_unconfirmed, r_live, r_kill
+
+    r_init, r_unconfirmed, r_live, r_kill = asyncio.run(exercise())
+    assert r_init.status_code == 200
+    assert r_init.json()["mode"] == "PAPER"
+    assert r_init.json()["enable_live_orders"] is False
+
+    assert r_unconfirmed.status_code == 400
+    assert "LIVE" in r_unconfirmed.json()["detail"]
+
+    assert r_live.status_code == 200
+    assert r_live.json()["mode"] == "LIVE"
+    assert r_live.json()["enable_live_orders"] is True
+
+    assert r_kill.status_code == 200
+    assert r_kill.json()["mode"] == "PAPER"
+    assert r_kill.json()["enable_live_orders"] is False

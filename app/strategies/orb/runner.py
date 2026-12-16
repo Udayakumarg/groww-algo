@@ -16,6 +16,7 @@ from growwapi import GrowwAPI
 
 from app.brokers.groww_client import OptionContract
 from app.core.config import Settings
+from app.core.runtime import is_live_orders_enabled
 from app.strategies.base import (
     IST,
     OptionsBrokerAdapter,
@@ -333,7 +334,7 @@ class ORBStrategyRunner:
         orb_low = self.state.opening_range.low if self.state.opening_range else ""
         self.csv_logger.log(
             ts=current_dt,
-            paper=not self.settings.enable_live_orders,
+            paper=not is_live_orders_enabled(self.settings),
             event="EXIT",
             underlying=self.cfg.index,
             option_symbol=pos.trading_symbol,
@@ -442,7 +443,7 @@ class ORBStrategyRunner:
             self.state_store.save(self.state)
             self.csv_logger.log(
                 ts=current_dt,
-                paper=not self.settings.enable_live_orders,
+                paper=not is_live_orders_enabled(self.settings),
                 event="ORB_FILTERED" if orb.filtered_out else "ORB_LOCKED",
                 underlying=self.cfg.index,
                 orb_high=orb.high,
@@ -543,7 +544,7 @@ class ORBStrategyRunner:
             entry_time=current_dt.isoformat(),
             entry_order_id=str(entry_order["order_id"]),
             sl_order_id=str(sl_order["order_id"]),
-            paper=not self.settings.enable_live_orders,
+            paper=not is_live_orders_enabled(self.settings),
         )
         self.state.trades_today += 1
         if direction == "LONG":
@@ -554,7 +555,7 @@ class ORBStrategyRunner:
 
         self.csv_logger.log(
             ts=current_dt,
-            paper=not self.settings.enable_live_orders,
+            paper=not is_live_orders_enabled(self.settings),
             event="ENTRY",
             underlying=self.cfg.index,
             option_symbol=contract.trading_symbol,

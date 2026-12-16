@@ -22,6 +22,7 @@ from growwapi import GrowwAPI
 
 from app.brokers.groww_client import GrowwBrokerClient, MarketDataAccessError
 from app.core.config import Settings, get_settings
+from app.core.runtime import is_live_orders_enabled
 from app.strategies.base import StrategyInstanceConfig, now_ist
 from app.strategies.registry import (
     build_active_runners,
@@ -56,7 +57,7 @@ def list_configured_strategies(settings: Settings) -> list[dict[str, Any]]:
             "lots": entry.lots,
             "lot_size_override": entry.lot_size_override,
             "strike_offset": entry.strike_offset,
-            "mode": "LIVE" if settings.enable_live_orders else "PAPER",
+            "mode": "LIVE" if is_live_orders_enabled(settings) else "PAPER",
             "params": resolve_strategy_params(entry, settings),
         }
         for entry in entries
@@ -95,7 +96,7 @@ def run_smoke_test(
 
     print("=== GROWW MULTI-STRATEGY SMOKE TEST ===")
     print(f"IST Clock:           {now_ist().strftime('%Y-%m-%d %H:%M:%S %Z')}")
-    print(f"ENABLE_LIVE_ORDERS:  {settings.enable_live_orders}")
+    print(f"ENABLE_LIVE_ORDERS:  {is_live_orders_enabled(settings)}")
     print(f"Strategies Config:   {settings.strategies_config_path}")
     print(f"Active Strategies:   {[e.id for e in entries]}")
 

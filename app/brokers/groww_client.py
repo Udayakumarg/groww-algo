@@ -13,6 +13,7 @@ import pyotp
 from growwapi import GrowwAPI
 
 from app.core.config import Settings
+from app.core.runtime import is_live_orders_enabled
 
 logger = logging.getLogger(__name__)
 IST = ZoneInfo("Asia/Kolkata")
@@ -377,7 +378,7 @@ class GrowwBrokerClient:
         ref_id = f"ORB{uuid.uuid4().hex[:8].upper()}"
         resolved_product = (product or self._settings.orb_product).upper()
 
-        if not self._settings.enable_live_orders:
+        if not is_live_orders_enabled(self._settings):
             order_id = f"PAPER-{ref_id}"
             logger.info(
                 "[PAPER] Simulated %s %s %s x%d @ %.2f (product=%s, trigger=%s, reason=%s) -> %s",
@@ -440,7 +441,7 @@ class GrowwBrokerClient:
     def cancel_option_order(
         self, *, order_id: str, segment: str = GrowwAPI.SEGMENT_FNO
     ) -> dict[str, Any]:
-        if not self._settings.enable_live_orders or order_id.startswith("PAPER-"):
+        if not is_live_orders_enabled(self._settings) or order_id.startswith("PAPER-"):
             logger.info("[PAPER] Cancelled protective order %s", order_id)
             return {"order_id": order_id, "status": "PAPER_CANCELLED", "paper": True}
         client = self._require_client()
