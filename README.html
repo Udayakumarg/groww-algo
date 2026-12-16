@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Groww Algo Trading — Milestone 1</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            line-height: 1.6;
+            color: #202124;
+            background: #f7f8fa;
+        }
+        body {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem 1.25rem 4rem;
+        }
+        main {
+            padding: 2rem;
+            border: 1px solid #e1e4e8;
+            border-radius: 12px;
+            background: #fff;
+        }
+        h1, h2 { line-height: 1.25; }
+        h2 {
+            margin-top: 2.25rem;
+            padding-bottom: 0.4rem;
+            border-bottom: 1px solid #e1e4e8;
+        }
+        code, pre { font-family: Consolas, "Courier New", monospace; }
+        code {
+            padding: 0.12rem 0.3rem;
+            border-radius: 4px;
+            background: #f1f3f4;
+        }
+        pre {
+            overflow-x: auto;
+            padding: 1rem;
+            border-radius: 8px;
+            background: #f1f3f4;
+        }
+        pre code { padding: 0; background: transparent; }
+        a { color: #0759b8; }
+        @media (max-width: 600px) {
+            body { padding: 0.75rem; }
+            main { padding: 1.25rem; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <h1>Groww Algo Trading — Milestone 1</h1>
+        <p>This repository contains the initial application foundation only:</p>
+        <ul>
+            <li>FastAPI liveness and database-readiness endpoints.</li>
+            <li>Pydantic settings loaded from environment variables and the workspace <code>.env</code>.</li>
+            <li>SQLAlchemy engine and declarative base, with Alembic migration configuration.</li>
+            <li>An authentication-only adapter for the installed official <code>growwapi</code> SDK.</li>
+            <li>Mocked tests. No strategy, order submission, paper broker, or live-trading endpoint is implemented.</li>
+        </ul>
+    </header>
+
+    <section>
+        <h2>Requirements</h2>
+        <ul>
+            <li>Python 3.11 or newer.</li>
+            <li>PostgreSQL is optional for the current API smoke test; it is needed only for database readiness to report available.</li>
+            <li>Groww Trading API access and credentials only if you intend to call the authentication adapter.</li>
+        </ul>
+        <p>The project pins <code>growwapi</code> to 1.5.0. Authentication and network behavior are mocked in tests; no broker request is made by tests or at application startup.</p>
+    </section>
+
+    <section>
+        <h2>Connect to a VPS over SSH (Windows)</h2>
+        <p>The <code>scripts/connect-vps.ps1</code> helper reads <code>VPS_IP</code> and <code>VPS_USER</code> from the local <code>.env</code> file and passes them to Windows OpenSSH. OpenSSH's standard config file does not read <code>.env</code> values directly.</p>
+        <p>Add or update these entries in your existing local <code>.env</code> (do not replace the file):</p>
+        <pre><code>VPS_IP=your_vps_public_ip
+VPS_USER=root</code></pre>
+        <p>The helper does not read or store an SSH password. If the VPS permits password authentication and no key is used, OpenSSH prompts for the password interactively. Do not put the root password in <code>.env</code>. Prefer key-based authentication and a non-root account for regular access.</p>
+
+        <h3>Troubleshoot “Permission denied”</h3>
+        <p>This error can mean the password is incorrect, or that the VPS does not allow root password login. Password input is intentionally invisible in PowerShell. Confirm you are using the VPS root password (not just your Hostinger account password); do not paste it into chat or store it in <code>.env</code>.</p>
+        <p>If the password is correct, open the VPS console in Hostinger and inspect the SSH policy:</p>
+        <pre><code>sshd -T | grep -E '^(passwordauthentication|permitrootlogin) '</code></pre>
+        <p>If password authentication is disabled, or root login is restricted to public keys, use SSH keys instead of enabling root password login. Generate the key below on Windows, then install only its <code>.pub</code> public key using Hostinger's SSH key manager or the VPS console. Never copy the private key.</p>
+        <p>For a root account through the VPS console, the authorized-keys file should have restricted permissions:</p>
+        <pre><code>install -d -m 700 /root/.ssh
+nano /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys</code></pre>
+        <p>Paste the single-line public key into <code>authorized_keys</code>, save it, then test from Windows with:</p>
+        <pre><code>ssh -i "$HOME\.ssh\groww-vps" groww-vps</code></pre>
+        <p>If root SSH is disabled entirely, use the VPS console to create or enable a non-root SSH account and set <code>VPS_USER</code> accordingly. Use the Hostinger console to reset the VPS password if needed; avoid repeated guesses that may trigger a temporary block.</p>
+
+        <p>To generate a dedicated key locally, protect it with a passphrase, and never copy the private key into this repository or onto the VPS:</p>
+        <pre><code>$keyPath = Join-Path $HOME ".ssh\groww-vps"
+New-Item -ItemType Directory -Force (Split-Path $keyPath) | Out-Null
+if (Test-Path $keyPath) {
+    throw "SSH key already exists at $keyPath. Choose another filename to avoid overwriting it."
+}
+ssh-keygen -t ed25519 -a 64 -f $keyPath -C "groww-vps"</code></pre>
+
+        <h3>Install the public key using WinSCP</h3>
+        <ol>
+            <li>When prompted, set a passphrase for the private key. This is separate from the VPS account password.</li>
+            <li>In PowerShell, display the public key and copy its single line:
+                <pre><code>Get-Content "$HOME\.ssh\groww-vps.pub"</code></pre>
+            </li>
+            <li>In WinSCP, open the VPS account's home directory. For the configured <code>root</code> user, navigate to <code>/root/.ssh</code>. Create <code>.ssh</code> if needed; if WinSCP hides dot-directories, enable showing hidden files.</li>
+            <li>Open <code>authorized_keys</code> for editing. If it already exists, append the new public-key line without removing existing keys. If it does not exist, create it and paste the public key as one line. Save the file.</li>
+            <li>In WinSCP file properties, set <code>/root/.ssh</code> permissions to <code>0700</code> and <code>authorized_keys</code> permissions to <code>0600</code>. When connected as root, the files should be owned by root.</li>
+        </ol>
+        <p>Keep the private key file (<code>$HOME\.ssh\groww-vps</code>, with no <code>.pub</code> suffix) on this Windows computer only. Never upload, email, or commit it.</p>
+        <p>Test key authentication from PowerShell:</p>
+        <pre><code>ssh -i "$HOME\.ssh\groww-vps" groww-vps</code></pre>
+        <p>OpenSSH may ask for the key's passphrase; that is not the VPS account password. If it still asks for the VPS password, confirm the public key is in the correct account's <code>authorized_keys</code> and that SSH public-key authentication is enabled. If root login is disabled, use a non-root VPS account and set <code>VPS_USER</code> to that account. Prefer a non-root account for regular access.</p>
+
+        <p>From the repository root, connect using the <code>.env</code> IP and username:</p>
+        <pre><code>.\scripts\connect-vps.ps1</code></pre>
+
+        <p>The helper uses your normal OpenSSH identities and configuration. To specify the key generated above:</p>
+        <pre><code>.\scripts\connect-vps.ps1 -IdentityFile "$HOME\.ssh\groww-vps"</code></pre>
+
+        <p>For VS Code, the <strong>Remote - SSH</strong> extension uses the standard OpenSSH config and cannot read <code>.env</code>. To use it, add a <code>Host</code> entry in <code>$HOME\.ssh\config</code> and copy the IP and username from your local <code>.env</code> into its <code>HostName</code> and <code>User</code> fields. Open the application directory on the VPS. Restrict inbound SSH in the VPS firewall to trusted source IPs where practical, and keep the Hostinger console available until key-based login is confirmed. Never share or commit the private key.</p>
+    </section>
+
+    <section>
+        <h2>Launch the application on the VPS and test connectivity</h2>
+        <p>These steps assume an Ubuntu/Debian VPS, the repository is available to clone, and you have connected over SSH. This milestone exposes only health endpoints; it does not expose Groww or trading routes.</p>
+
+        <h3>1. Get the application code</h3>
+        <p>If the project is not already on the VPS, clone it using your normal Git access (replace the placeholder with your repository URL):</p>
+        <pre><code>git clone &lt;YOUR_REPOSITORY_URL&gt; groww-algo
+cd groww-algo</code></pre>
+        <p>If it is already present, change to the project directory instead.</p>
+
+        <h3>2. Install Python and project dependencies</h3>
+        <p>The project requires Python 3.11 or newer. Install the system packages and verify the Python version before continuing:</p>
+        <pre><code>sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip
+python3 --version</code></pre>
+        <p>If connected as <code>root</code>, omit <code>sudo</code> from the package commands. If connected as a regular user, ensure it has the required <code>sudo</code> access.</p>
+        <p>If the VPS-provided <code>python3</code> is older than 3.11, install a supported Python 3.11+ version for that OS before creating the virtual environment.</p>
+        <pre><code>python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .</code></pre>
+
+        <h3>3. Skip PostgreSQL integration for now</h3>
+        <p>No PostgreSQL server, database environment file, or Alembic migration is required for this connectivity smoke test. The app creates its database engine at startup but does not connect until <code>/health/ready</code> is requested. Groww credentials are also not required to launch the API.</p>
+        <p>Do not copy your workstation's <code>.env</code> or credentials to the VPS. Configure <code>DATABASE_URL</code> and run <code>alembic upgrade head</code> only when you decide to enable and test PostgreSQL integration.</p>
+
+        <h3>4. Start the API bound to localhost</h3>
+        <p>Keep the virtual environment activated and start Uvicorn in the foreground:</p>
+        <pre><code>python -m uvicorn app.main:app --host 127.0.0.1 --port 8000</code></pre>
+        <p>Leave this SSH session running. Binding to <code>127.0.0.1</code> keeps the API off the public network; do not open port 8000 in the VPS firewall for this test. These are temporary smoke-test commands; run any persistent application service as a dedicated non-root user.</p>
+
+        <h3>5. Check the endpoints on the VPS</h3>
+        <p>In a second SSH session, run:</p>
+        <pre><code>curl -i http://127.0.0.1:8000/health/live
+curl -i http://127.0.0.1:8000/health/ready</code></pre>
+        <ul>
+            <li><code>/health/live</code> should return HTTP 200 with <code>{"status":"alive"}</code>.</li>
+            <li><code>/health/ready</code> returns HTTP 503 with <code>{"detail":{"status":"not_ready","dependency":"database"}}</code> while PostgreSQL is not configured or available. This is expected while database integration is skipped; use <code>/health/live</code> to verify API connectivity.</li>
+        </ul>
+
+        <h3>6. Test from your Windows computer through an SSH tunnel (optional)</h3>
+        <p>To use Postman without exposing port 8000 publicly, add a host entry to <code>$HOME\.ssh\config</code>. Copy the IP and username from your local <code>.env</code> into <code>HostName</code> and <code>User</code>:</p>
+        <pre><code>Host groww-vps
+    HostName &lt;VPS_IP&gt;
+    User root
+    ServerAliveInterval 60</code></pre>
+        <p>In a separate local PowerShell window, start the tunnel and leave it running. OpenSSH prompts for the VPS password if password authentication is enabled:</p>
+        <pre><code>ssh -N -L 8000:127.0.0.1:8000 groww-vps</code></pre>
+        <p>Now open <a href="http://127.0.0.1:8000/docs">the API docs</a> locally or run the Postman collection with <code>baseUrl</code> set to <code>http://localhost:8000</code>. The collection's readiness test accepts either documented database result. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the tunnel and API terminals when finished.</p>
+        <p><strong>Port conflict:</strong> while this tunnel is running, its local SSH process owns port 8000. Do not start a second Uvicorn server on Windows at <code>127.0.0.1:8000</code>; it will fail with a Windows “address already in use” error. Run Uvicorn on the VPS for tunnel testing. To run a separate local copy, stop the tunnel with <kbd>Ctrl</kbd>+<kbd>C</kbd> first, or use another port such as <code>8001</code> and set Postman's <code>baseUrl</code> to <code>http://localhost:8001</code>.</p>
+        <p>This verifies SSH forwarding and the FastAPI health routes. It does not authenticate with Groww, verify order-IP enforcement, or test order placement.</p>
+
+        <h3>7. Test authenticated Groww connectivity (read-only)</h3>
+        <p>To test the Groww account from the VPS, configure the selected authentication flow in the VPS-local <code>.env</code> from the project root. Do not paste credentials into chat or commit them. For API-key authentication, set:</p>
+        <pre><code>GROWW_AUTH_MODE=api_key
+GROWW_API_KEY=your_api_key
+GROWW_API_SECRET=your_api_secret</code></pre>
+        <p>Alternatively, for TOTP authentication set <code>GROWW_AUTH_MODE=totp</code>, <code>GROWW_TOTP_TOKEN</code>, and <code>GROWW_TOTP_SECRET</code>. Keep the file private (for example, <code>chmod 600 .env</code>). The API-key flow may require daily approval in Groww Cloud.</p>
+        <p>With the project virtual environment activated, run from the project root:</p>
+        <pre><code>python -c "from app.brokers.groww_client import GrowwBrokerClient; from app.core.config import get_settings; broker = GrowwBrokerClient(get_settings()); broker.authenticate(); broker.get_user_profile(); print('Groww authentication and profile request succeeded')"</code></pre>
+        <p>The command prints only a success message and does not print the profile. A successful result confirms authentication and profile-read access; it does not test market-data permissions, static-IP enforcement for orders, or order placement. Do not share raw tracebacks because SDK errors may include sensitive response details.</p>
+    </section>
+
+    <section>
+        <h2>Setup (PowerShell)</h2>
+        <p>From the repository root, create a virtual environment and install the application with its development tools:</p>
+        <pre><code>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"</code></pre>
+        <p>PostgreSQL configuration and migrations are intentionally skipped for the current API smoke test. No application <code>.env</code> file is needed to launch the health endpoints.</p>
+    </section>
+
+    <section>
+        <h2>Launch the application</h2>
+        <p>Start the API from the repository root with the virtual environment activated:</p>
+        <pre><code>python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000</code></pre>
+        <p>Interactive API documentation: <a href="http://127.0.0.1:8000/docs">http://127.0.0.1:8000/docs</a>.</p>
+        <p><code>GET /health/live</code> confirms the server responds. <code>GET /health/ready</code> checks PostgreSQL and returns HTTP 503 when the database is unavailable.</p>
+    </section>
+
+    <section>
+        <h2>Debug in VS Code</h2>
+        <p>Install the VS Code Python extension, open this repository as the workspace, and select the <code>.venv</code> Python interpreter. Open <strong>Run and Debug</strong>, select <strong>Debug Groww Algo API</strong>, and start debugging. The launch configuration reads environment variables from <code>.env</code> and starts Uvicorn without auto-reload so breakpoints stay attached to the server process.</p>
+        <p>Set breakpoints in application code and send requests to exercise the server:</p>
+        <pre><code>http://127.0.0.1:8000/health/live
+http://127.0.0.1:8000/health/ready</code></pre>
+        <p>For a manual run with auto-reload instead of the debugger:</p>
+        <pre><code>uvicorn app.main:app --reload</code></pre>
+    </section>
+
+    <section>
+        <h2>Postman API checks</h2>
+        <p>Import <a href="postman/Groww%20Algo%20Trading%20API.postman_collection.json">the Postman collection</a> and run its <strong>Health</strong> folder against the running API. The <code>baseUrl</code> collection variable defaults to <code>http://localhost:8000</code>. The readiness test accepts both documented outcomes: HTTP 200 when PostgreSQL is available or HTTP 503 when it is not.</p>
+    </section>
+
+    <section>
+        <h2>Groww authentication adapter</h2>
+        <p>Select one flow with <code>GROWW_AUTH_MODE</code>:</p>
+        <ul>
+            <li><code>totp</code>: requires <code>GROWW_TOTP_TOKEN</code> and <code>GROWW_TOTP_SECRET</code>.</li>
+            <li><code>api_key</code>: requires <code>GROWW_API_KEY</code> and <code>GROWW_API_SECRET</code>.</li>
+        </ul>
+        <p>The API-key flow may require daily approval in Groww Cloud. The TOTP secret is used to generate a current code locally. The adapter does not log or return the access token; SDK authentication exceptions are allowed to propagate to the caller.</p>
+        <p>Example (run deliberately from a local Python shell after configuring credentials):</p>
+        <pre><code>from app.brokers.groww_client import GrowwBrokerClient
+from app.core.config import get_settings
+
+broker = GrowwBrokerClient(get_settings())
+broker.authenticate()
+broker.get_user_profile()
+print("Groww authentication succeeded")</code></pre>
+        <p>The profile can contain account identifiers and permissions; handle it as sensitive data and do not print it to shared logs.</p>
+    </section>
+
+    <section>
+        <h2>Tests and checks</h2>
+        <pre><code>pytest
+ruff check .
+alembic history</code></pre>
+        <p>Tests use fake token providers and fake broker clients. They do not authenticate with Groww, place orders, or require production credentials.</p>
+    </section>
+
+    <section>
+        <h2>Security and scope</h2>
+        <ul>
+            <li>Keep <code>.env</code> local; <code>.gitignore</code> excludes it. Never commit or log API keys, TOTP secrets, access tokens, or database passwords.</li>
+            <li><code>ENABLE_LIVE_ORDERS</code> defaults to <code>false</code> and is not connected to any execution path in this milestone.</li>
+            <li>No live order endpoint or strategy startup behavior exists yet.</li>
+            <li>The initial Alembic revision is intentionally empty: no trading-domain schema is introduced in Milestone 1.</li>
+        </ul>
+    </section>
+
+    <footer>
+        <h2>Official references</h2>
+        <ul>
+            <li><a href="https://groww.in/trade-api/docs/python-sdk">Groww Python SDK</a></li>
+            <li><a href="https://groww.in/trade-api/docs/python-sdk#step-3-authentication">Authentication and getting started</a></li>
+            <li><a href="https://groww.in/trade-api/docs/python-sdk/user">User profile API</a></li>
+        </ul>
+    </footer>
+</main>
+</body>
+</html>
