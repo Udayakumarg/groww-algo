@@ -5,7 +5,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -217,17 +217,38 @@ class GrowwBrokerClient:
         self._sleep_fn = sleep_fn
         self._client: Any | None = None
         self._instrument_records: list[dict[str, Any]] | None = None
+        self._token_session_date: date | None = None
+
+    @staticmethod
+    def _session_date_for_ist(now: datetime | None = None) -> date:
+        """Groww tokens reset daily at 06:00 IST; map timestamps to their 06:00-based session."""
+        current = (now or datetime.now(IST)).astimezone(IST)
+        return (current - timedelta(hours=6)).date()
 
     @property
     def is_authenticated(self) -> bool:
         return self._client is not None
+
+    def ensure_fresh_session(self, now: datetime | None = None) -> bool:
+        """Re-authenticate via TOTP and refresh instruments whenever 06:00 IST is crossed."""
+        target_session = self._session_date_for_ist(now)
+        if self._client is None or self._token_session_date != target_session:
+            logger.info(
+                "Refreshing Groww auth session for 06:00-IST epoch %s (previous=%s).",
+                target_session.isoformat(),
+                self._token_session_date.isoformat() if self._token_session_date else "none",
+            )
+            self.authenticate(now=now)
+            self._instrument_records = None
+            return True
+        return False
 
     def _require_client(self) -> Any:
         if self._client is None:
             raise BrokerNotAuthenticatedError("Authenticate before calling Groww broker APIs")
         return self._client
 
-    def authenticate(self) -> None:
+    def authenticate(self, now: datetime | None = None) -> None:
         if self._settings.groww_auth_mode == "api_key":
             api_key = self._settings.groww_api_key.get_secret_value()
             api_secret = self._settings.groww_api_secret.get_secret_value()
@@ -249,6 +270,7 @@ class GrowwBrokerClient:
         if not isinstance(token, str) or not token:
             raise BrokerConfigurationError("Groww SDK returned an empty or invalid access token")
         self._client = self._client_factory(token)
+        self._token_session_date = self._session_date_for_ist(now)
 
     def get_user_profile(self) -> dict[str, Any]:
         client = self._require_client()

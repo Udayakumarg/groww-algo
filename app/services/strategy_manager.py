@@ -141,10 +141,12 @@ def run_smoke_test(
 
 def run_active_loop(settings: Settings, *, once: bool = False) -> int:
     broker = GrowwBrokerClient(settings)
-    broker.authenticate()
+    broker.ensure_fresh_session()
+    cfg_path = settings.strategies_config_path
+    last_cfg_mtime = cfg_path.stat().st_mtime if cfg_path.exists() else 0.0
     runners = build_active_runners(settings, broker=broker)
     if not runners:
-        logger.warning("No strategies are enabled in %s.", settings.strategies_config_path)
+        logger.warning("No strategies are enabled in %s.", cfg_path)
         return 0
 
     stop_flag = [False]
@@ -156,7 +158,26 @@ def run_active_loop(settings: Settings, *, once: bool = False) -> int:
     signal.signal(signal.SIGTERM, _on_signal)
 
     while not stop_flag[0]:
-        all_done = True
+        try:
+            broker.ensure_fresh_session()
+        except Exception as exc:
+            logger.exception("Groww session refresh failed: %s", exc)
+
+        if cfg_path.exists():
+            current_mtime = cfg_path.stat().st_mtime
+            if current_mtime != last_cfg_mtime:
+                try:
+                    runners = build_active_runners(settings, broker=broker)
+                    last_cfg_mtime = current_mtime
+                    logger.info(
+                        "Hot-reloaded %s -> active strategies: %s",
+                        cfg_path.name,
+                        [r.strategy_id for r in runners],
+                    )
+                except Exception as exc:
+                    logger.exception("Failed hot-reloading %s: %s", cfg_path, exc)
+
+        all_done = bool(runners)
         for runner in runners:
             try:
                 status = runner.run_tick()
