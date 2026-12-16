@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import Engine
@@ -7,6 +8,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_connection, create_database_engine
+from app.services.strategy_manager import list_configured_strategies
+from app.strategies.registry import (
+    StrategyConfigError,
+    build_strategy_runner,
+    get_strategy_config_by_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +38,8 @@ def create_app(
 
     application = FastAPI(
         title="Groww Algo Trading API",
-        version="0.1.0",
-        description="Milestone 1 foundation; no trading or order-submission routes are enabled.",
+        version="0.2.0",
+        description="Groww Trading API foundation + multi-strategy paper-first engine.",
     )
 
     @application.get("/health/live", tags=["health"])
@@ -50,6 +57,40 @@ def create_app(
                 detail={"status": "not_ready", "dependency": "database"},
             ) from exc
         return {"status": "ready", "database": "available"}
+
+    @application.get("/strategies", tags=["strategies"])
+    def strategies_list() -> dict[str, Any]:
+        try:
+            items = list_configured_strategies(app_settings)
+        except StrategyConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {
+            "mode": "LIVE" if app_settings.enable_live_orders else "PAPER",
+            "config_file": str(app_settings.strategies_config_file),
+            "strategies": items,
+        }
+
+    @application.get("/strategies/{strategy_id}/state", tags=["strategies"])
+    def strategy_state(strategy_id: str) -> dict[str, Any]:
+        try:
+            entry = get_strategy_config_by_id(strategy_id, app_settings)
+            runner = build_strategy_runner(entry, app_settings, broker=None)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except StrategyConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return runner.get_state_dict()
+
+    @application.post("/strategies/{strategy_id}/simulate", tags=["strategies"])
+    def strategy_simulate(strategy_id: str) -> dict[str, Any]:
+        try:
+            entry = get_strategy_config_by_id(strategy_id, app_settings)
+            runner = build_strategy_runner(entry, app_settings, broker=None)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except StrategyConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return runner.simulate()
 
     return application
 
