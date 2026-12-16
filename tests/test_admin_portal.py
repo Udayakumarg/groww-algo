@@ -10,6 +10,9 @@ import httpx
 
 from app.core.config import Settings
 from app.main import create_app
+from app.strategies.base import now_ist
+from app.strategies.orb.engine import OptionPosition, ORBState
+from app.strategies.orb.runner import ORBStateStore
 
 
 def test_admin_portal_static_assets_served() -> None:
@@ -148,3 +151,78 @@ def test_runtime_live_order_toggle_requires_confirmation_and_supports_kill_switc
     assert r_kill.status_code == 200
     assert r_kill.json()["mode"] == "PAPER"
     assert r_kill.json()["enable_live_orders"] is False
+
+
+def test_orders_summary_reports_open_positions_trades_and_loss_budget(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    today = now_ist().strftime("%Y-%m-%d")
+    store = ORBStateStore(data_dir / "orb_sensex_state.json")
+    store.save(
+        ORBState(
+            strategy_id="orb_sensex",
+            trading_date=today,
+            underlying="SENSEX",
+            trades_today=1,
+            long_trades_today=1,
+            realized_pnl=-1000.0,
+            open_position=OptionPosition(
+                direction="LONG",
+                option_type="CE",
+                trading_symbol="SENSEX26D1783500CE",
+                groww_symbol="BSE-SENSEX-17Dec26-83500-CE",
+                expiry_date="2026-12-17",
+                strike_price=83500.0,
+                quantity=20,
+                entry_spot=83550.0,
+                spot_sl=83300.0,
+                spot_breakeven_trigger=83800.0,
+                spot_target=84050.0,
+                entry_premium=340.0,
+                option_sl=272.0,
+                option_breakeven_trigger=408.0,
+                option_target=476.0,
+                trailing_sl_active=False,
+                entry_time=f"{today}T09:35:00+05:30",
+                entry_order_id="GRW-101",
+                sl_order_id="GRW-102",
+                paper=False,
+            ),
+            trade_history=[
+                {
+                    "strategy_id": "orb_sensex",
+                    "trading_symbol": "SENSEX26D1783500PE",
+                    "quantity": 20,
+                    "entry_premium": 220.0,
+                    "exit_premium": 170.0,
+                    "pnl": -1000.0,
+                    "exit_reason": "OPTION_SL_HIT",
+                    "exit_time": f"{today}T09:50:00+05:30",
+                    "paper": False,
+                }
+            ],
+        )
+    )
+
+    app = create_app(
+        Settings(_env_file=None, data_dir=str(data_dir)),
+        database_probe=lambda: None,
+    )
+
+    async def fetch_summary() -> httpx.Response:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            return await client.get("/orders/summary?include_broker=false")
+
+    resp = asyncio.run(fetch_summary())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["summary"]["total_realized_pnl"] == -1000.0
+    assert body["summary"]["daily_loss_cap"] == -2500.0
+    assert body["summary"]["remaining_loss_budget"] == 1500.0
+    assert body["summary"]["loss_used_pct"] == 40.0
+    assert body["summary"]["losing_trades"] == 1
+    assert body["summary"]["open_positions_count"] == 1
+    assert body["open_positions"][0]["trading_symbol"] == "SENSEX26D1783500CE"
+    assert body["trades"][0]["exit_reason"] == "OPTION_SL_HIT"

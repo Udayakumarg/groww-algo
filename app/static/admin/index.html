@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#111113">
     <title>Groww Algo — Admin Portal</title>
-    <link rel="stylesheet" href="styles.css?v=20261217b">
+    <link rel="stylesheet" href="styles.css?v=20261217c">
 </head>
 <body>
     <!-- Persistent Live-Order Warning Banner (visible only when LIVE is enabled) -->
@@ -49,6 +49,16 @@
                         <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
                     </svg>
                     <span class="nav-label">Overview</span>
+                </button>
+                <button type="button" class="nav-item" data-view="orders">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="8" y1="13" x2="16" y2="13"></line>
+                        <line x1="8" y1="17" x2="13" y2="17"></line>
+                    </svg>
+                    <span class="nav-label">Orders &amp; P&amp;L</span>
+                    <span class="nav-badge" id="navOrdersCount">0</span>
                 </button>
                 <button type="button" class="nav-item" data-view="flags">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -162,6 +172,18 @@
                 </svg>
                 <span>Overview</span>
             </button>
+            <button type="button" class="mobile-nav-item" data-view="orders">
+                <span class="mobile-icon-wrap">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="8" y1="13" x2="16" y2="13"></line>
+                        <line x1="8" y1="17" x2="13" y2="17"></line>
+                    </svg>
+                    <span class="mobile-badge" id="mobileOrdersCount">0</span>
+                </span>
+                <span>Orders</span>
+            </button>
             <button type="button" class="mobile-nav-item" data-view="flags">
                 <span class="mobile-icon-wrap">
                     <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -209,6 +231,6 @@
     <input type="file" id="jsonFileInput" accept="application/json,.json" hidden>
     <div class="toast-region" id="toastRegion" role="region" aria-live="polite" aria-label="Notifications"></div>
 
-    <script src="app.js?v=20261217b" defer></script>
+    <script src="app.js?v=20261217c" defer></script>
 </body>
 </html>

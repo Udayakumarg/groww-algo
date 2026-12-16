@@ -426,6 +426,57 @@ code { font-family: var(--mono); font-size: 0.86em; padding: 1px 5px; border-rad
 .pos { color: var(--green); }
 .neg { color: var(--red); }
 
+/* Loss Budget Meter & Open Position Cards */
+.loss-meter {
+    margin-top: 8px;
+    height: 6px;
+    width: 100%;
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+}
+.loss-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--green);
+    transition: width 0.25s ease;
+}
+.loss-fill.is-warn { background: var(--amber); }
+.loss-fill.is-danger { background: var(--red); }
+
+.pos-card {
+    padding: 13px 15px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--brand);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.pos-card.is-profit { border-left-color: var(--green); }
+.pos-card.is-loss { border-left-color: var(--red); }
+.pos-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.pos-stat { display: flex; flex-direction: column; gap: 2px; }
+.pos-stat-lbl { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.pos-stat-val { font: 700 13px var(--mono); }
+.breaker-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
+    border: 1px solid rgba(220, 38, 38, 0.3);
+    color: var(--red);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
 /* Toolbar, Tabs & Forms */
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .tabs {
@@ -580,7 +631,7 @@ th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color
         inset: auto 0 0 0;
         z-index: 40;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         background: color-mix(in srgb, var(--surface) 92%, transparent);
         backdrop-filter: blur(10px);
         border-top: 1px solid var(--border);
@@ -620,6 +671,7 @@ th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color
 }
 
 @media (max-width: 640px) {
+    .pos-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .form-grid { grid-template-columns: minmax(0, 1fr); }
     .row-item { flex-direction: column; align-items: stretch; }
     .row-actions { justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border); }

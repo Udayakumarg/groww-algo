@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_connection, create_database_engine
 from app.core.runtime import get_runtime_mode, is_live_orders_enabled, set_runtime_mode
+from app.services.orders_report import build_orders_and_pnl_summary
 from app.services.strategy_manager import list_configured_strategies
 from app.strategies.base import StrategiesSetupFile
 from app.strategies.registry import (
@@ -59,7 +60,11 @@ def create_app(
     @application.middleware("http")
     async def no_cache_admin_assets(request: Request, call_next: Callable[..., Any]) -> Response:
         response: Response = await call_next(request)
-        if request.url.path.startswith("/admin") or request.url.path.startswith("/runtime"):
+        if (
+            request.url.path.startswith("/admin")
+            or request.url.path.startswith("/runtime")
+            or request.url.path.startswith("/orders")
+        ):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
             response.headers["Pragma"] = "no-cache"
         return response
@@ -102,6 +107,16 @@ def create_app(
             updated["enable_live_orders"],
         )
         return updated
+
+    @application.get("/orders/summary", tags=["orders"])
+    def orders_summary(include_broker: bool = True) -> dict[str, Any]:
+        try:
+            return build_orders_and_pnl_summary(
+                app_settings,
+                include_broker=include_broker,
+            )
+        except StrategyConfigError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     @application.get("/strategies", tags=["strategies"])
     def strategies_list() -> dict[str, Any]:

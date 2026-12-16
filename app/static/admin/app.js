@@ -7,6 +7,7 @@
 
     const VIEW_TITLES = {
         overview: "Overview",
+        orders: "Orders & P&L",
         flags: "Strategies & Flags",
         config: "Configuration",
         inspector: "JSON & Audit",
@@ -195,6 +196,7 @@
         },
         getStrategies: () => Api.req("/strategies"),
         saveStrategies: (payload) => Api.req("/strategies", { method: "PUT", body: JSON.stringify(payload) }),
+        getOrdersSummary: (includeBroker = true) => Api.req(`/orders/summary?include_broker=${includeBroker ? "true" : "false"}`),
         setMode: (enableLive, confirm = "") => Api.req("/runtime/mode", { method: "POST", body: JSON.stringify({ enable_live_orders: enableLive, confirm }) }),
         simulate: (id) => Api.req(`/strategies/${encodeURIComponent(id)}/simulate`, { method: "POST" }),
     };
@@ -213,6 +215,9 @@
             dirty: false,
             errors: {},
             apiHealth: { connected: false, dbReady: false },
+            ordersReport: null,
+            ordersBusy: false,
+            autoRefreshOrders: true,
             sims: {},
             simBusy: null,
         };
@@ -260,15 +265,21 @@
         const active = st.strategies.filter((s) => s.enabled);
         const totalLots = active.reduce((a, s) => a + Number(s.lots || 0), 0);
         const riskCap = active.reduce((a, s) => a + Math.abs(Number(s.params?.daily_max_loss ?? -2000)), 0);
+        const rep = st.ordersReport;
+        const sum = rep?.summary || null;
+        const netPnl = sum ? Number(sum.total_pnl || 0) : 0;
+        const lossPct = sum ? Number(sum.loss_used_pct || 0) : 0;
+        const lossCls = lossPct >= 80 ? "is-danger" : lossPct >= 45 ? "is-warn" : "";
         const q = st.search.trim().toLowerCase();
         const strats = st.strategies.filter((s) => !q || `${s.id} ${s.index} ${s.exchange}`.toLowerCase().includes(q));
 
         return `
+            ${sum?.circuit_breaker_hit ? `<div class="breaker-banner" role="alert">DAILY MAX LOSS CIRCUIT BREAKER TRIGGERED — new entries halted for today.</div>` : ""}
             <section class="kpi-grid" aria-label="Metrics">
                 <div class="kpi">
-                    <div class="kpi-label">Active Strategies</div>
-                    <div class="kpi-value">${active.length} / ${st.strategies.length}</div>
-                    <div class="kpi-sub">${active.map((s) => s.index).join(", ") || "None active"}</div>
+                    <div class="kpi-label">Today's Net P&amp;L</div>
+                    <div class="kpi-value ${netPnl > 0 ? "pos" : netPnl < 0 ? "neg" : ""}">${fmtINR(netPnl)}</div>
+                    <div class="kpi-sub">${sum ? `${sum.total_trades_today} trade${sum.total_trades_today === 1 ? "" : "s"} · ${sum.open_positions_count} open` : "Syncing orders..."}</div>
                 </div>
                 <div class="kpi">
                     <div class="kpi-label">Execution Mode</div>
@@ -281,9 +292,10 @@
                     <div class="kpi-sub">${active.map((s) => `${s.index} ${estQty(s)} qty`).join(" · ") || "Flat"}</div>
                 </div>
                 <div class="kpi">
-                    <div class="kpi-label">Daily Risk Cap</div>
-                    <div class="kpi-value">₹${riskCap.toLocaleString("en-IN")}</div>
-                    <div class="kpi-sub">Square-off 15:15 IST</div>
+                    <div class="kpi-label">Daily Loss Budget</div>
+                    <div class="kpi-value">₹${(sum ? sum.remaining_loss_budget : riskCap).toLocaleString("en-IN")}</div>
+                    <div class="kpi-sub">${sum ? `${lossPct}% of ₹${Math.abs(sum.daily_loss_cap).toLocaleString("en-IN")} cap used` : `Cap ₹${riskCap.toLocaleString("en-IN")} · 15:15 exit`}</div>
+                    <div class="loss-meter"><div class="loss-fill ${lossCls}" style="width:${Math.min(100, lossPct)}%"></div></div>
                 </div>
             </section>
 
@@ -359,6 +371,213 @@
                                         <td><div class="mono">${esc(l.target)}</div><div class="hint">${esc(l.detail)}</div></td>
                                     </tr>
                                 `).join("")}
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            </section>
+        `;
+    }
+
+    function statusTagClass(status) {
+        const s = String(status || "").toUpperCase();
+        if (["EXECUTED", "COMPLETE", "COMPLETED", "FILLED", "PAPER_FILLED"].includes(s)) return "tag-on";
+        if (["REJECTED", "FAILED", "CANCELLED"].includes(s)) return "tag-live";
+        if (["OPEN", "PENDING", "TRIGGER_PENDING", "SUBMITTED", "PAPER_OPEN"].includes(s)) return "tag-warn";
+        return "";
+    }
+
+    function renderOrders(st) {
+        const rep = st.ordersReport;
+        const sum = rep?.summary || {
+            total_realized_pnl: 0, total_unrealized_pnl: 0, total_pnl: 0,
+            gross_profit: 0, gross_loss: 0, winning_trades: 0, losing_trades: 0,
+            total_trades_today: 0, open_positions_count: 0, daily_loss_cap: 0,
+            remaining_loss_budget: 0, loss_used_pct: 0, circuit_breaker_hit: false,
+        };
+        const broker = rep?.broker || { connected: false, error: "", margin: { clear_cash: 0, option_buy_balance_available: 0, net_fno_margin_used: 0 }, orders: [], positions: [] };
+        const openPos = rep?.open_positions || [];
+        const stratRows = rep?.strategies || [];
+        const trades = rep?.trades || [];
+        const events = rep?.events || [];
+        const q = st.search.trim().toLowerCase();
+        const filtTrades = trades.filter((t) => !q || `${t.strategy_id} ${t.trading_symbol} ${t.exit_reason} ${t.entry_order_id}`.toLowerCase().includes(q));
+        const filtBrokerOrders = (broker.orders || []).filter((o) => !q || `${o.trading_symbol} ${o.order_status} ${o.order_id} ${o.remark}`.toLowerCase().includes(q));
+        const lossPct = Number(sum.loss_used_pct || 0);
+        const lossCls = lossPct >= 80 ? "is-danger" : lossPct >= 45 ? "is-warn" : "";
+
+        return `
+            <div class="toolbar">
+                <div class="btn-row">
+                    <span class="tag">${esc(rep?.trading_date || "Today IST")}</span>
+                    <span class="tag ${broker.connected ? "tag-on" : "tag-warn"}">${broker.connected ? "GROWW LIVE" : "BROKER OFFLINE"}</span>
+                    <span class="tag ${st.runtime.enableLiveOrders ? "tag-live" : "tag-on"}">${st.runtime.mode}</span>
+                </div>
+                <div class="btn-row">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="toggle-auto-refresh">Auto 10s: ${st.autoRefreshOrders ? "ON" : "OFF"}</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="refresh-orders" ${st.ordersBusy ? "disabled" : ""}>${st.ordersBusy ? "Refreshing..." : "Refresh Orders"}</button>
+                </div>
+            </div>
+
+            ${sum.circuit_breaker_hit ? `<div class="breaker-banner" role="alert">DAILY MAX LOSS CIRCUIT BREAKER HIT — Strategy entries are paused for ${esc(rep?.trading_date || "today")}.</div>` : ""}
+
+            <section class="kpi-grid" aria-label="Orders and P&L metrics">
+                <div class="kpi">
+                    <div class="kpi-label">Today's Net P&amp;L</div>
+                    <div class="kpi-value ${sum.total_pnl > 0 ? "pos" : sum.total_pnl < 0 ? "neg" : ""}">${fmtINR(sum.total_pnl)}</div>
+                    <div class="kpi-sub">Realized ${fmtINR(sum.total_realized_pnl)} · Open ${fmtINR(sum.total_unrealized_pnl)}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Daily Loss Limit</div>
+                    <div class="kpi-value ${lossPct >= 80 ? "neg" : ""}">₹${Number(sum.remaining_loss_budget || 0).toLocaleString("en-IN")}</div>
+                    <div class="kpi-sub">${lossPct}% used of ₹${Math.abs(Number(sum.daily_loss_cap || 0)).toLocaleString("en-IN")} cap</div>
+                    <div class="loss-meter"><div class="loss-fill ${lossCls}" style="width:${Math.min(100, lossPct)}%"></div></div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Groww Free Margin</div>
+                    <div class="kpi-value">₹${Number(broker.margin?.option_buy_balance_available || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+                    <div class="kpi-sub">Used ₹${Number(broker.margin?.net_fno_margin_used || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })} · Cash ₹${Number(broker.margin?.clear_cash || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
+                </div>
+                <div class="kpi">
+                    <div class="kpi-label">Win / Loss Breakdown</div>
+                    <div class="kpi-value">${sum.winning_trades}W / ${sum.losing_trades}L</div>
+                    <div class="kpi-sub"><span class="pos">${fmtINR(sum.gross_profit)}</span> · <span class="neg">${fmtINR(sum.gross_loss)}</span></div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <div>
+                        <h2 class="card-title">Open Positions</h2>
+                        <p class="card-sub">Live active option positions tracked by the ORB engine with SL &amp; Target levels.</p>
+                    </div>
+                    <span class="tag ${openPos.length ? "tag-on" : ""}">${openPos.length} Open</span>
+                </div>
+                ${openPos.length ? `<div class="stack">${openPos.map((p) => {
+                    const upnl = p.unrealized_pnl;
+                    const cls = upnl === null ? "" : upnl >= 0 ? "is-profit" : "is-loss";
+                    return `
+                        <div class="pos-card ${cls}">
+                            <div class="row-top">
+                                <span class="row-name">${esc(p.trading_symbol)}</span>
+                                <span class="tag ${p.exchange === "BSE" ? "tag-bse" : "tag-nse"}">${esc(p.strategy_id)}</span>
+                                <span class="tag">${esc(p.direction)} · ${esc(p.quantity)} qty</span>
+                                ${p.trailing_sl_active ? `<span class="tag tag-on">TSL BREAKEVEN</span>` : ""}
+                                <span class="tag ${p.paper ? "" : "tag-live"}">${p.paper ? "PAPER" : "LIVE"}</span>
+                            </div>
+                            <div class="pos-grid">
+                                <div class="pos-stat"><span class="pos-stat-lbl">Entry / LTP</span><span class="pos-stat-val">₹${Number(p.entry_premium).toFixed(2)} → ${p.current_ltp !== null ? `₹${Number(p.current_ltp).toFixed(2)}` : "--"}</span></div>
+                                <div class="pos-stat"><span class="pos-stat-lbl">Unrealized P&amp;L</span><span class="pos-stat-val ${upnl === null ? "" : upnl >= 0 ? "pos" : "neg"}">${upnl !== null ? fmtINR(upnl) : "--"}</span></div>
+                                <div class="pos-stat"><span class="pos-stat-lbl">Stop Loss</span><span class="pos-stat-val neg">₹${Number(p.option_sl).toFixed(2)}</span></div>
+                                <div class="pos-stat"><span class="pos-stat-lbl">Target (1:2)</span><span class="pos-stat-val pos">₹${Number(p.option_target).toFixed(2)}</span></div>
+                            </div>
+                            <div class="hint mono">Entry ID: ${esc(p.entry_order_id)} · SL ID: ${esc(p.sl_order_id || "software-SL")} · Entered ${esc(fmtTime(p.entry_time))}</div>
+                        </div>
+                    `;
+                }).join("")}</div>` : '<div class="empty">No open positions right now.</div>'}
+            </section>
+
+            <section class="grid-equal">
+                <article class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="card-title">Strategy Loss Budget &amp; ORB Levels</h2>
+                            <p class="card-sub">Per-strategy opening range, trade cap, and remaining loss limit.</p>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Strategy</th><th>ORB Range</th><th>Trades</th><th>Realized P&amp;L</th><th>Loss Cap Left</th></tr></thead>
+                            <tbody>
+                                ${stratRows.length ? stratRows.map((s) => `
+                                    <tr>
+                                        <td>
+                                            <div class="mono" style="font-weight:700;">${esc(s.strategy_id)}</div>
+                                            <div class="hint">${esc(s.exchange)}:${esc(s.index)} · ${s.enabled ? "ACTIVE" : "OFF"}${s.circuit_breaker_hit ? " · HALTED" : ""}</div>
+                                        </td>
+                                        <td class="mono">${s.opening_range ? `${s.opening_range.low}–${s.opening_range.high} <div class="hint">${s.opening_range.width_pct}%${s.opening_range.filtered_out ? " (SKIP)" : ""}</div>` : '<span class="hint">Waiting 09:30</span>'}</td>
+                                        <td class="mono">${s.trades_today}/${s.max_trades_per_day}</td>
+                                        <td class="mono ${s.realized_pnl > 0 ? "pos" : s.realized_pnl < 0 ? "neg" : ""}" style="font-weight:700;">${fmtINR(s.realized_pnl)}</td>
+                                        <td class="mono">₹${Number(s.remaining_loss_budget).toLocaleString("en-IN")}<div class="hint">of ₹${Math.abs(Number(s.daily_max_loss)).toLocaleString("en-IN")} (${s.loss_used_pct}%)</div></td>
+                                    </tr>
+                                `).join("") : '<tr><td colspan="5" class="empty">No strategy states loaded yet.</td></tr>'}
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="card-title">Groww Live F&amp;O Orders</h2>
+                            <p class="card-sub">${broker.connected ? `Synced directly from Groww (${filtBrokerOrders.length} orders today)` : (broker.error || "Click Refresh Orders to query Groww.")}</p>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Symbol</th><th>Side / Type</th><th>Qty</th><th>Price</th><th>Status</th></tr></thead>
+                            <tbody>
+                                ${filtBrokerOrders.length ? filtBrokerOrders.map((o) => `
+                                    <tr>
+                                        <td class="mono">${esc(o.trading_symbol)}<div class="hint">${esc(o.order_id)}</div></td>
+                                        <td class="mono">${esc(o.transaction_type)} ${esc(o.order_type)}<div class="hint">${esc(o.product)}</div></td>
+                                        <td class="mono">${o.filled_quantity}/${o.quantity}</td>
+                                        <td class="mono">${o.average_fill_price ? `₹${o.average_fill_price}` : (o.price ? `₹${o.price}` : "MKT")}${o.trigger_price ? `<div class="hint">Trig ₹${o.trigger_price}</div>` : ""}</td>
+                                        <td><span class="tag ${statusTagClass(o.order_status)}">${esc(o.order_status)}</span>${o.remark ? `<div class="hint">${esc(o.remark)}</div>` : ""}</td>
+                                    </tr>
+                                `).join("") : '<tr><td colspan="5" class="empty">No Groww F&amp;O orders today.</td></tr>'}
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+            </section>
+
+            <section class="grid-equal">
+                <article class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="card-title">Completed Trades &amp; Realized P&amp;L</h2>
+                            <p class="card-sub">Closed trades with entry/exit premiums, net ₹ P&amp;L, and exit trigger.</p>
+                        </div>
+                        <span class="tag">${filtTrades.length}</span>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Contract</th><th>Qty</th><th>Entry → Exit</th><th>P&amp;L</th><th>Reason</th></tr></thead>
+                            <tbody>
+                                ${filtTrades.length ? filtTrades.map((t) => `
+                                    <tr>
+                                        <td class="mono">${esc(t.trading_symbol)}<div class="hint">${esc(t.strategy_id)} · ${t.paper ? "PAPER" : "LIVE"}</div></td>
+                                        <td class="mono">${esc(t.quantity)}</td>
+                                        <td class="mono">₹${Number(t.entry_premium || 0).toFixed(2)} → ₹${Number(t.exit_premium || 0).toFixed(2)}</td>
+                                        <td class="mono ${Number(t.pnl) >= 0 ? "pos" : "neg"}" style="font-weight:700;">${fmtINR(t.pnl)}</td>
+                                        <td><span class="tag">${esc(t.exit_reason)}</span><div class="hint">${esc(fmtTime(t.exit_time))}</div></td>
+                                    </tr>
+                                `).join("") : '<tr><td colspan="5" class="empty">No completed trades yet today.</td></tr>'}
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="card">
+                    <div class="card-head">
+                        <div>
+                            <h2 class="card-title">Engine Execution Log (CSV)</h2>
+                            <p class="card-sub">Today's ORB lock, entry, TSL, and exit events.</p>
+                        </div>
+                        <span class="tag">${events.length}</span>
+                    </div>
+                    <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+                        <table>
+                            <thead><tr><th>IST</th><th>Event</th><th>Details</th></tr></thead>
+                            <tbody>
+                                ${events.length ? events.slice(0, 25).map((ev) => `
+                                    <tr>
+                                        <td class="mono">${esc(ev.timestamp_ist)}</td>
+                                        <td><span class="tag ${statusTagClass(ev.event)}">${esc(ev.event)}</span></td>
+                                        <td><div class="mono">${esc(ev.option_symbol || ev.underlying)} ${ev.pnl ? `(${fmtINR(ev.pnl)})` : ""}</div><div class="hint">${esc(ev.reason || ev.order_id)}</div></td>
+                                    </tr>
+                                `).join("") : '<tr><td colspan="3" class="empty">No execution events recorded yet today.</td></tr>'}
                             </tbody>
                         </table>
                     </div>
@@ -577,6 +796,13 @@
         const activeCount = st.strategies.filter((s) => s.enabled).length;
         document.getElementById("navActiveCount").textContent = String(activeCount);
         document.getElementById("mobileActiveCount").textContent = String(activeCount);
+        const ordersCount = st.ordersReport
+            ? Number(st.ordersReport.summary?.open_positions_count || 0) + Number(st.ordersReport.summary?.total_trades_today || 0)
+            : 0;
+        const navOrd = document.getElementById("navOrdersCount");
+        const mobOrd = document.getElementById("mobileOrdersCount");
+        if (navOrd) navOrd.textContent = String(ordersCount);
+        if (mobOrd) mobOrd.textContent = String(ordersCount);
         document.getElementById("navDirtyDot").hidden = !st.dirty;
         document.getElementById("mobileDirtyDot").hidden = !st.dirty;
         document.getElementById("dirtyBanner").hidden = !st.dirty;
@@ -600,6 +826,7 @@
 
         const main = document.getElementById("mainContent");
         if (st.activeView === "overview") main.innerHTML = renderOverview(st);
+        else if (st.activeView === "orders") main.innerHTML = renderOrders(st);
         else if (st.activeView === "flags") main.innerHTML = renderFlags(st);
         else if (st.activeView === "config") main.innerHTML = renderConfig(st);
         else main.innerHTML = renderInspector(st);
@@ -620,6 +847,20 @@
         catch (e) { toast(`Saved locally; API sync failed: ${e.message}`, "warn"); return false; }
     }
 
+    async function refreshOrdersSummary({ includeBroker = true, silent = true } = {}) {
+        if (!store.state.apiHealth.connected) return;
+        store.state.ordersBusy = true;
+        try {
+            const report = await Api.getOrdersSummary(includeBroker);
+            store.state.ordersReport = report;
+            if (!silent) toast("Orders & P&L refreshed.", "success");
+        } catch (e) {
+            if (!silent) toast(`Orders refresh failed: ${e.message}`, "error");
+        } finally {
+            store.state.ordersBusy = false;
+        }
+    }
+
     async function syncFromApi({ silent = false } = {}) {
         const h = await Api.health();
         store.state.apiHealth = h;
@@ -637,6 +878,7 @@
                 }));
                 selectStrategy(store.state.selectedId || store.state.strategies[0].id);
             }
+            await refreshOrdersSummary({ includeBroker: true, silent: true });
             if (!silent) toast("Synced with FastAPI.", "success");
         } catch (e) { if (!silent) toast(`Sync failed: ${e.message}`, "error"); }
     }
@@ -767,6 +1009,7 @@
 
         document.querySelectorAll(".nav-item, .mobile-nav-item").forEach((b) => b.addEventListener("click", () => {
             store.state.activeView = b.dataset.view;
+            if (b.dataset.view === "orders") refreshOrdersSummary({ includeBroker: true, silent: true });
             closeNav();
             scrollTo({ top: 0, behavior: "smooth" });
         }));
@@ -833,6 +1076,11 @@
                 toast(`${ch.name} ${ch.enabled ? "on" : "off"}.`, ch.enabled ? "success" : "warn");
             } else if (act === "toggle-live-mode") {
                 openLiveModeDialog();
+            } else if (act === "refresh-orders") {
+                await refreshOrdersSummary({ includeBroker: true, silent: false });
+            } else if (act === "toggle-auto-refresh") {
+                store.state.autoRefreshOrders = !store.state.autoRefreshOrders;
+                toast(`Auto-refresh ${store.state.autoRefreshOrders ? "enabled (10s)" : "paused"}.`, "info");
             } else if (act === "simulate") {
                 const id = el.dataset.id;
                 store.state.simBusy = id;
@@ -961,4 +1209,9 @@
     startClock();
     renderAll(store.state);
     syncFromApi({ silent: true });
+    setInterval(() => {
+        if (store.state.autoRefreshOrders && (store.state.activeView === "orders" || store.state.activeView === "overview")) {
+            refreshOrdersSummary({ includeBroker: true, silent: true });
+        }
+    }, 10000);
 })();
