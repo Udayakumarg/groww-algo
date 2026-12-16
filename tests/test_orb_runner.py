@@ -179,11 +179,25 @@ def test_full_day_nifty_and_banknifty_simulations() -> None:
     assert bn_res["trade_history"][0]["quantity"] == 30  # 1 lot * 30
     assert bn_res["trade_history"][0]["trading_symbol"].startswith("BANKNIFTY")
 
+    sx_entry = StrategyInstanceConfig(
+        id="orb_sensex",
+        strategy="orb",
+        enabled=True,
+        index="SENSEX",
+        exchange="BSE",
+        lots=2,
+    )
+    sx_res = run_orb_simulation(sx_entry, settings)
+    assert sx_res["index"] == "SENSEX"
+    assert sx_res["trades_today"] == 2
+    assert sx_res["trade_history"][0]["quantity"] == 50  # 2 lots * 25
+    assert sx_res["trade_history"][0]["trading_symbol"].startswith("SENSEX")
+
 
 def test_simulate_strategies_runs_enabled_only_by_default() -> None:
     results = simulate_strategies(Settings(_env_file=None))
-    # Default config/strategies.json enables orb_nifty and disables orb_banknifty
-    assert [r["strategy_id"] for r in results] == ["orb_nifty"]
+    # Default config/strategies.json enables orb_nifty and orb_sensex, disables orb_banknifty
+    assert [r["strategy_id"] for r in results] == ["orb_nifty", "orb_sensex"]
 
 
 def test_multi_strategy_fastapi_routes(tmp_path: Path) -> None:
@@ -209,7 +223,7 @@ def test_multi_strategy_fastapi_routes(tmp_path: Path) -> None:
     assert r_list.status_code == 200
     body = r_list.json()
     assert body["mode"] == "PAPER"
-    assert [s["id"] for s in body["strategies"]] == ["orb_nifty", "orb_banknifty"]
+    assert [s["id"] for s in body["strategies"]] == ["orb_nifty", "orb_banknifty", "orb_sensex"]
 
     assert r_state.status_code == 200
     assert r_state.json()["strategy_id"] == "orb_nifty"

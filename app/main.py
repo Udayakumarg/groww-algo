@@ -1,21 +1,28 @@
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings, get_settings
 from app.core.database import check_database_connection, create_database_engine
 from app.services.strategy_manager import list_configured_strategies
+from app.strategies.base import StrategiesSetupFile
 from app.strategies.registry import (
     StrategyConfigError,
     build_strategy_runner,
     get_strategy_config_by_id,
+    save_strategy_configs,
 )
 
 logger = logging.getLogger(__name__)
+ADMIN_STATIC_DIR = Path(__file__).resolve().parent / "static" / "admin"
 
 
 def create_app(
@@ -27,10 +34,11 @@ def create_app(
     engine: Engine | None = None
 
     if database_probe is None:
-        engine = create_database_engine(app_settings.database_url.get_secret_value())
 
         def probe() -> None:
-            assert engine is not None
+            nonlocal engine
+            if engine is None:
+                engine = create_database_engine(app_settings.database_url.get_secret_value())
             check_database_connection(engine)
 
     else:
@@ -39,7 +47,7 @@ def create_app(
     application = FastAPI(
         title="Groww Algo Trading API",
         version="0.2.0",
-        description="Groww Trading API foundation + multi-strategy paper-first engine.",
+        description="Groww Trading API foundation + multi-strategy paper-first engine & Admin UI.",
     )
 
     @application.get("/health/live", tags=["health"])
@@ -50,7 +58,7 @@ def create_app(
     def readiness() -> dict[str, str]:
         try:
             probe()
-        except SQLAlchemyError as exc:
+        except (SQLAlchemyError, ImportError) as exc:
             logger.warning("Database readiness probe failed: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=503,
@@ -64,6 +72,19 @@ def create_app(
             items = list_configured_strategies(app_settings)
         except StrategyConfigError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return {
+            "mode": "LIVE" if app_settings.enable_live_orders else "PAPER",
+            "config_file": str(app_settings.strategies_config_file),
+            "strategies": items,
+        }
+
+    @application.put("/strategies", tags=["strategies"])
+    def strategies_update(payload: StrategiesSetupFile) -> dict[str, Any]:
+        try:
+            save_strategy_configs(payload, app_settings)
+            items = list_configured_strategies(app_settings)
+        except (StrategyConfigError, ValidationError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {
             "mode": "LIVE" if app_settings.enable_live_orders else "PAPER",
             "config_file": str(app_settings.strategies_config_file),
@@ -91,6 +112,18 @@ def create_app(
         except StrategyConfigError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
         return runner.simulate()
+
+    if ADMIN_STATIC_DIR.exists():
+
+        @application.get("/admin", include_in_schema=False)
+        def admin_redirect() -> RedirectResponse:
+            return RedirectResponse(url="/admin/", status_code=307)
+
+        application.mount(
+            "/admin",
+            StaticFiles(directory=str(ADMIN_STATIC_DIR), html=True),
+            name="admin",
+        )
 
     return application
 

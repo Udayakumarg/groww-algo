@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,43 @@ def load_strategy_configs(
                 f"Unknown strategy type {entry.strategy!r} for id={entry.id!r}. "
                 f"Available strategies: {supported}"
             )
+    return setup.strategies
+
+
+def save_strategy_configs(
+    setup: StrategiesSetupFile,
+    settings: Settings,
+    *,
+    config_path: Path | None = None,
+) -> list[StrategyInstanceConfig]:
+    """Validate and atomically persist strategies.json on disk."""
+    if not setup.strategies:
+        raise StrategyConfigError("At least one strategy entry is required.")
+
+    seen_ids: set[str] = set()
+    for entry in setup.strategies:
+        if entry.id in seen_ids:
+            raise StrategyConfigError(f"Duplicate strategy id: {entry.id!r}")
+        seen_ids.add(entry.id)
+        if entry.strategy.lower() not in STRATEGY_FACTORIES:
+            supported = ", ".join(sorted(STRATEGY_FACTORIES))
+            raise StrategyConfigError(
+                f"Unknown strategy type {entry.strategy!r} for id={entry.id!r}. "
+                f"Available strategies: {supported}"
+            )
+        if entry.strategy.lower() == "orb":
+            # Validate merged ORB parameter bounds before saving
+            ORBConfig.from_instance(entry, settings)
+
+    path = Path(config_path) if config_path is not None else settings.strategies_config_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    payload = json.dumps(setup.model_dump(), indent=2) + "\n"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(payload)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
     return setup.strategies
 
 
