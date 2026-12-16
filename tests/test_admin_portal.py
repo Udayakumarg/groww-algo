@@ -203,8 +203,31 @@ def test_orders_summary_reports_open_positions_trades_and_loss_budget(tmp_path: 
         )
     )
 
+    cfg_file = tmp_path / "strategies.json"
+    cfg_file.write_text(
+        json.dumps(
+            {
+                "strategies": [
+                    {
+                        "id": "orb_sensex",
+                        "strategy": "orb",
+                        "enabled": True,
+                        "index": "SENSEX",
+                        "exchange": "BSE",
+                        "lots": 1,
+                        "params": {"daily_max_loss": -2500.0},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     app = create_app(
-        Settings(_env_file=None, data_dir=str(data_dir)),
+        Settings(
+            _env_file=None,
+            strategies_config_file=str(cfg_file),
+            data_dir=str(data_dir),
+        ),
         database_probe=lambda: None,
     )
 
