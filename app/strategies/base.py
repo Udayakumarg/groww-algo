@@ -79,6 +79,7 @@ class OptionsBrokerAdapter(Protocol):
         quantity: int,
         reference_price: float,
         order_type: str = GrowwAPI.ORDER_TYPE_MARKET,
+        price: float | None = None,
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",

@@ -14,7 +14,7 @@ from typing import Any
 
 from growwapi import GrowwAPI
 
-from app.brokers.groww_client import OptionContract
+from app.brokers.groww_client import OptionContract, round_to_tick
 from app.core.config import Settings
 from app.core.runtime import is_live_orders_enabled
 from app.strategies.base import (
@@ -279,21 +279,56 @@ class ORBStrategyRunner:
 
         self.state.order_pending = True
         self.state_store.save(self.state)
+        sl_already_filled = False
+        exit_order: dict[str, Any] = {
+            "order_id": pos.sl_order_id or "SL-FILLED",
+            "filled_price": option_ltp,
+        }
         try:
             if pos.sl_order_id:
-                broker.cancel_option_order(
-                    order_id=pos.sl_order_id,
-                    segment=GrowwAPI.SEGMENT_FNO,
+                get_status = getattr(broker, "get_order_status", None)
+                if callable(get_status):
+                    try:
+                        st = get_status(
+                            order_id=pos.sl_order_id,
+                            segment=GrowwAPI.SEGMENT_FNO,
+                        )
+                        order_status = str(
+                            st.get("order_status") or st.get("status") or ""
+                        ).upper()
+                        if order_status in ("EXECUTED", "COMPLETE", "COMPLETED", "FILLED"):
+                            sl_already_filled = True
+                            avg_px = st.get("average_fill_price") or st.get("price")
+                            if avg_px:
+                                exit_order["filled_price"] = float(avg_px)
+                    except Exception as exc:
+                        logger.warning(
+                            "Could not check protective SL status for %s (%s); attempting cancel.",
+                            pos.sl_order_id,
+                            exc,
+                        )
+                if not sl_already_filled:
+                    try:
+                        broker.cancel_option_order(
+                            order_id=pos.sl_order_id,
+                            segment=GrowwAPI.SEGMENT_FNO,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Protective SL cancel failed for %s (%s); continuing with exit.",
+                            pos.sl_order_id,
+                            exc,
+                        )
+            if not sl_already_filled:
+                exit_order = broker.place_option_order(
+                    contract=contract,
+                    transaction_type=GrowwAPI.TRANSACTION_TYPE_SELL,
+                    quantity=pos.quantity,
+                    reference_price=option_ltp,
+                    order_type=GrowwAPI.ORDER_TYPE_MARKET,
+                    product=self.cfg.product,
+                    reason=reason,
                 )
-            exit_order = broker.place_option_order(
-                contract=contract,
-                transaction_type=GrowwAPI.TRANSACTION_TYPE_SELL,
-                quantity=pos.quantity,
-                reference_price=option_ltp,
-                order_type=GrowwAPI.ORDER_TYPE_MARKET,
-                product=self.cfg.product,
-                reason=reason,
-            )
         finally:
             self.state.order_pending = False
 
@@ -496,6 +531,7 @@ class ORBStrategyRunner:
 
         self.state.order_pending = True
         self.state_store.save(self.state)
+        sl_order_id: str | None = None
         try:
             entry_order = broker.place_option_order(
                 contract=contract,
@@ -511,47 +547,66 @@ class ORBStrategyRunner:
                 entry_premium=fill_premium,
                 cfg=self.cfg,
             )
-            sl_order = broker.place_option_order(
-                contract=contract,
-                transaction_type=GrowwAPI.TRANSACTION_TYPE_SELL,
+
+            # Persist the open position immediately after entry fills so a failed
+            # protective SL order can NEVER leave an untracked live position.
+            self.state.open_position = OptionPosition(
+                direction=direction,
+                option_type=option_type,
+                trading_symbol=contract.trading_symbol,
+                groww_symbol=contract.groww_symbol,
+                expiry_date=contract.expiry_date,
+                strike_price=contract.strike_price,
                 quantity=quantity,
-                reference_price=opt_sl,
-                order_type=GrowwAPI.ORDER_TYPE_STOP_LOSS_MARKET,
-                trigger_price=opt_sl,
-                product=self.cfg.product,
-                reason="INITIAL_OPTION_SL_M",
+                entry_spot=entry_sig.spot_price,
+                spot_sl=entry_sig.spot_sl,
+                spot_breakeven_trigger=entry_sig.spot_breakeven_trigger,
+                spot_target=entry_sig.spot_target,
+                entry_premium=fill_premium,
+                option_sl=opt_sl,
+                option_breakeven_trigger=opt_be,
+                option_target=opt_tp,
+                trailing_sl_active=False,
+                entry_time=current_dt.isoformat(),
+                entry_order_id=str(entry_order["order_id"]),
+                sl_order_id=None,
+                paper=not is_live_orders_enabled(self.settings),
             )
+            self.state.trades_today += 1
+            if direction == "LONG":
+                self.state.long_trades_today += 1
+            else:
+                self.state.short_trades_today += 1
+            self.state_store.save(self.state)
+
+            # Exchanges disallow SL-M on index options; place tick-rounded SL-Limit
+            # with a 2% marketable limit buffer below trigger_price.
+            tick = contract.tick_size if contract.tick_size > 0 else 0.05
+            sl_trigger = round_to_tick(opt_sl, tick)
+            sl_limit = round_to_tick(max(tick, sl_trigger * 0.98), tick)
+            try:
+                sl_order = broker.place_option_order(
+                    contract=contract,
+                    transaction_type=GrowwAPI.TRANSACTION_TYPE_SELL,
+                    quantity=quantity,
+                    reference_price=sl_trigger,
+                    order_type=GrowwAPI.ORDER_TYPE_STOP_LOSS,
+                    price=sl_limit,
+                    trigger_price=sl_trigger,
+                    product=self.cfg.product,
+                    reason="INITIAL_OPTION_SL_LIMIT",
+                )
+                sl_order_id = str(sl_order["order_id"])
+                self.state.open_position.sl_order_id = sl_order_id
+            except Exception as exc:
+                logger.error(
+                    "Protective SL-Limit order failed for %s (%s); bot software SL remains active.",
+                    contract.trading_symbol,
+                    exc,
+                )
         finally:
             self.state.order_pending = False
-
-        self.state.open_position = OptionPosition(
-            direction=direction,
-            option_type=option_type,
-            trading_symbol=contract.trading_symbol,
-            groww_symbol=contract.groww_symbol,
-            expiry_date=contract.expiry_date,
-            strike_price=contract.strike_price,
-            quantity=quantity,
-            entry_spot=entry_sig.spot_price,
-            spot_sl=entry_sig.spot_sl,
-            spot_breakeven_trigger=entry_sig.spot_breakeven_trigger,
-            spot_target=entry_sig.spot_target,
-            entry_premium=fill_premium,
-            option_sl=opt_sl,
-            option_breakeven_trigger=opt_be,
-            option_target=opt_tp,
-            trailing_sl_active=False,
-            entry_time=current_dt.isoformat(),
-            entry_order_id=str(entry_order["order_id"]),
-            sl_order_id=str(sl_order["order_id"]),
-            paper=not is_live_orders_enabled(self.settings),
-        )
-        self.state.trades_today += 1
-        if direction == "LONG":
-            self.state.long_trades_today += 1
-        else:
-            self.state.short_trades_today += 1
-        self.state_store.save(self.state)
+            self.state_store.save(self.state)
 
         self.csv_logger.log(
             ts=current_dt,
@@ -569,7 +624,7 @@ class ORBStrategyRunner:
             orb_high=self.state.opening_range.high if self.state.opening_range else "",
             orb_low=self.state.opening_range.low if self.state.opening_range else "",
             order_id=str(entry_order["order_id"]),
-            sl_order_id=str(sl_order["order_id"]),
+            sl_order_id=sl_order_id or "",
             trades_today=self.state.trades_today,
             reason=entry_sig.reason,
         )
@@ -668,6 +723,7 @@ class MockOptionsBroker:
         quantity: int,
         reference_price: float,
         order_type: str = GrowwAPI.ORDER_TYPE_MARKET,
+        price: float | None = None,
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",
@@ -680,6 +736,7 @@ class MockOptionsBroker:
             "order_type": order_type,
             "product": product or "MIS",
             "quantity": quantity,
+            "price": price,
             "filled_price": round(float(reference_price), 2),
             "trigger_price": trigger_price,
             "reason": reason,

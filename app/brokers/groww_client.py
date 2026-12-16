@@ -69,10 +69,18 @@ class OptionContract:
     strike_price: float
     option_type: str  # "CE" or "PE"
     lot_size: int
+    tick_size: float = 0.05
 
     @property
     def exchange_trading_symbol(self) -> str:
         return f"{self.exchange}_{self.trading_symbol}"
+
+
+def round_to_tick(price: float, tick_size: float = 0.05) -> float:
+    """Round an order/trigger price to the nearest valid exchange tick multiple."""
+    tick = tick_size if tick_size and tick_size > 0 else 0.05
+    rounded = round(round(float(price) / tick) * tick, 4)
+    return max(tick, rounded)
 
 
 def _retry_with_backoff(
@@ -145,6 +153,11 @@ def select_option_contract_from_records(
             continue
         if lot_size <= 0:
             continue
+        try:
+            raw_tick = float(row.get("tick_size", 0.05) or 0.05)
+            tick_size = raw_tick if raw_tick > 0 else 0.05
+        except (TypeError, ValueError):
+            tick_size = 0.05
         filtered.append(
             {
                 "trading_symbol": str(row["trading_symbol"]),
@@ -156,6 +169,7 @@ def select_option_contract_from_records(
                 "strike_price": strike,
                 "option_type": opt_type,
                 "lot_size": lot_size,
+                "tick_size": tick_size,
             }
         )
 
@@ -367,6 +381,7 @@ class GrowwBrokerClient:
         quantity: int,
         reference_price: float,
         order_type: str = GrowwAPI.ORDER_TYPE_MARKET,
+        price: float | None = None,
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",
@@ -378,17 +393,31 @@ class GrowwBrokerClient:
         ref_id = f"ORB{uuid.uuid4().hex[:8].upper()}"
         resolved_product = (product or self._settings.orb_product).upper()
 
+        tick = contract.tick_size if contract.tick_size > 0 else 0.05
+        if order_type in (GrowwAPI.ORDER_TYPE_LIMIT, GrowwAPI.ORDER_TYPE_STOP_LOSS):
+            resolved_price = round_to_tick(
+                price if price is not None else reference_price,
+                tick,
+            )
+        else:
+            resolved_price = 0.0
+        resolved_trigger = (
+            round_to_tick(trigger_price, tick) if trigger_price is not None else None
+        )
+
         if not is_live_orders_enabled(self._settings):
             order_id = f"PAPER-{ref_id}"
             logger.info(
-                "[PAPER] Simulated %s %s %s x%d @ %.2f (product=%s, trigger=%s, reason=%s) -> %s",
+                "[PAPER] Simulated %s %s %s x%d @ %.2f "
+                "(price=%.2f, product=%s, trigger=%s, reason=%s) -> %s",
                 tx,
                 order_type,
                 contract.trading_symbol,
                 quantity,
                 reference_price,
+                resolved_price,
                 resolved_product,
-                trigger_price,
+                resolved_trigger,
                 reason,
                 order_id,
             )
@@ -403,31 +432,30 @@ class GrowwBrokerClient:
 
         client = self._require_client()
         logger.warning(
-            "[LIVE ORDER] Submitting %s %s %s x%d (product=%s, trigger=%s, reason=%s)",
+            "[LIVE ORDER] Submitting %s %s %s x%d (price=%.2f, product=%s, trigger=%s, reason=%s)",
             tx,
             order_type,
             contract.trading_symbol,
             quantity,
+            resolved_price,
             resolved_product,
-            trigger_price,
+            resolved_trigger,
             reason,
         )
-        resp = _retry_with_backoff(
-            lambda: client.place_order(
-                validity=GrowwAPI.VALIDITY_DAY,
-                exchange=contract.exchange,
-                order_type=order_type,
-                product=resolved_product,
-                quantity=int(quantity),
-                segment=contract.segment,
-                trading_symbol=contract.trading_symbol,
-                transaction_type=tx,
-                order_reference_id=ref_id,
-                price=0.0,
-                trigger_price=trigger_price,
-                timeout=15,
-            ),
-            sleep_fn=self._sleep_fn,
+        # Never blindly retry place_order on network timeouts to avoid duplicate live fills.
+        resp = client.place_order(
+            validity=GrowwAPI.VALIDITY_DAY,
+            exchange=contract.exchange,
+            order_type=order_type,
+            product=resolved_product,
+            quantity=int(quantity),
+            segment=contract.segment,
+            trading_symbol=contract.trading_symbol,
+            transaction_type=tx,
+            order_reference_id=ref_id,
+            price=resolved_price,
+            trigger_price=resolved_trigger,
+            timeout=15,
         )
         order_id = str(resp.get("groww_order_id") or resp.get("order_id") or ref_id)
         return {
@@ -437,6 +465,21 @@ class GrowwBrokerClient:
             "filled_price": round(float(reference_price), 2),
             "paper": False,
         }
+
+    def get_order_status(
+        self, *, order_id: str, segment: str = GrowwAPI.SEGMENT_FNO
+    ) -> dict[str, Any]:
+        if not is_live_orders_enabled(self._settings) or order_id.startswith("PAPER-"):
+            return {"order_id": order_id, "order_status": "PAPER_OPEN", "paper": True}
+        client = self._require_client()
+        return _retry_with_backoff(
+            lambda: client.get_order_status(
+                segment=segment,
+                groww_order_id=order_id,
+                timeout=10,
+            ),
+            sleep_fn=self._sleep_fn,
+        )
 
     def cancel_option_order(
         self, *, order_id: str, segment: str = GrowwAPI.SEGMENT_FNO
