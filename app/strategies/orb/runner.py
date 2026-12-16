@@ -328,6 +328,7 @@ class ORBStrategyRunner:
                     order_type=GrowwAPI.ORDER_TYPE_MARKET,
                     product=self.cfg.product,
                     reason=reason,
+                    verify_fill=True,
                 )
         finally:
             self.state.order_pending = False
@@ -411,6 +412,7 @@ class ORBStrategyRunner:
                 option_ltp=option_ltp,
                 now_ist=current_dt,
                 cfg=self.cfg,
+                realized_pnl=self.state.realized_pnl,
             )
             if exit_sig.trailing_sl_activated:
                 pos.trailing_sl_active = True
@@ -419,6 +421,28 @@ class ORBStrategyRunner:
                 if exit_sig.updated_spot_sl is not None:
                     pos.spot_sl = exit_sig.updated_spot_sl
                 self.state_store.save(self.state)
+                if pos.sl_order_id and not exit_sig.should_exit:
+                    modify_fn = getattr(broker, "modify_option_order", None)
+                    if callable(modify_fn):
+                        be_trigger = round_to_tick(pos.option_sl, 0.05)
+                        be_limit = round_to_tick(max(0.05, be_trigger * 0.98), 0.05)
+                        try:
+                            modify_fn(
+                                order_id=pos.sl_order_id,
+                                quantity=pos.quantity,
+                                order_type=GrowwAPI.ORDER_TYPE_STOP_LOSS,
+                                price=be_limit,
+                                trigger_price=be_trigger,
+                                segment=GrowwAPI.SEGMENT_FNO,
+                                tick_size=0.05,
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "Could not move broker SL order %s to breakeven (%s); "
+                                "software TSL remains active.",
+                                pos.sl_order_id,
+                                exc,
+                            )
                 self.csv_logger.log(
                     ts=current_dt,
                     paper=pos.paper,
@@ -532,15 +556,28 @@ class ORBStrategyRunner:
         self.state.order_pending = True
         self.state_store.save(self.state)
         sl_order_id: str | None = None
+        tick = contract.tick_size if contract.tick_size > 0 else 0.05
+        if self.cfg.slippage_cap_pct > 0:
+            entry_order_type = GrowwAPI.ORDER_TYPE_LIMIT
+            entry_limit_price: float | None = round_to_tick(
+                option_ltp * (1.0 + self.cfg.slippage_cap_pct),
+                tick,
+            )
+        else:
+            entry_order_type = GrowwAPI.ORDER_TYPE_MARKET
+            entry_limit_price = None
+
         try:
             entry_order = broker.place_option_order(
                 contract=contract,
                 transaction_type=GrowwAPI.TRANSACTION_TYPE_BUY,
                 quantity=quantity,
                 reference_price=option_ltp,
-                order_type=GrowwAPI.ORDER_TYPE_MARKET,
+                order_type=entry_order_type,
+                price=entry_limit_price,
                 product=self.cfg.product,
                 reason=entry_sig.reason,
+                verify_fill=True,
             )
             fill_premium = float(entry_order.get("filled_price", option_ltp))
             opt_sl, opt_be, opt_tp = build_option_risk_levels(
@@ -727,7 +764,9 @@ class MockOptionsBroker:
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",
+        verify_fill: bool = False,
     ) -> dict[str, Any]:
+        del verify_fill
         order_id = f"PAPER-SIM-{len(self.orders) + 1:04d}"
         rec = {
             "order_id": order_id,
@@ -745,6 +784,26 @@ class MockOptionsBroker:
         }
         self.orders.append(rec)
         return rec
+
+    def modify_option_order(
+        self,
+        *,
+        order_id: str,
+        quantity: int,
+        order_type: str = GrowwAPI.ORDER_TYPE_STOP_LOSS,
+        price: float | None = None,
+        trigger_price: float | None = None,
+        segment: str = GrowwAPI.SEGMENT_FNO,
+        tick_size: float = 0.05,
+    ) -> dict[str, Any]:
+        del quantity, order_type, segment, tick_size
+        return {
+            "order_id": order_id,
+            "status": "PAPER_MODIFIED",
+            "price": price,
+            "trigger_price": trigger_price,
+            "paper": True,
+        }
 
     def cancel_option_order(
         self, *, order_id: str, segment: str = GrowwAPI.SEGMENT_FNO
@@ -820,11 +879,14 @@ def run_orb_simulation(
 
     events: list[dict[str, str]] = []
     recovered_once = False
+    bar_interval = timedelta(minutes=runner.cfg.candle_interval_min)
     for bar in candles:
-        clock_ref[0] = bar["timestamp"]
-        broker.set_clock(bar["timestamp"])
+        # Advance clock to bar CLOSE time (bar.timestamp + interval) for completed-bar checks.
+        bar_close_ts = bar["timestamp"] + bar_interval
+        clock_ref[0] = bar_close_ts
+        broker.set_clock(bar_close_ts)
         status = runner.run_tick()
-        events.append({"time_ist": bar["timestamp"].strftime("%H:%M IST"), "status": status})
+        events.append({"time_ist": bar_close_ts.strftime("%H:%M IST"), "status": status})
 
         if not recovered_once and runner.state.open_position is not None:
             recovered_once = True

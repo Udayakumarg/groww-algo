@@ -29,6 +29,8 @@ class ORBConfig(BaseModel):
     entry_mode: Literal["candle_close", "ltp_buffer"] = "candle_close"
     buffer_pct: float = Field(default=0.0005, ge=0.0, le=0.05)
     volume_multiplier: float = Field(default=1.5, ge=0.0, le=10.0)
+    min_close_strength: float = Field(default=0.55, ge=0.0, le=1.0)
+    slippage_cap_pct: float = Field(default=0.015, ge=0.0, le=0.10)
 
     min_range_pct: float = Field(default=0.2, ge=0.0, le=10.0)
     max_range_pct: float = Field(default=1.5, ge=0.1, le=20.0)

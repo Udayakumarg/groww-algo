@@ -63,13 +63,24 @@ def test_opening_range_15min_and_range_filters() -> None:
     assert orb.avg_volume == 1000.0
     assert orb.filtered_out is False
 
+    # Incomplete ORB (only 2 of 3 bars at 09:30:05) must wait before locking
+    partial_orb = compute_opening_range(
+        candles[:2],
+        trading_date=t_day,
+        cfg=cfg,
+        now_ist=datetime(2026, 12, 16, 9, 30, 5, tzinfo=IST),
+    )
+    assert partial_orb is None
+
+    # After 2-minute grace window (09:32), single-bar wide/tight filters apply cleanly
+    t_0932 = datetime(2026, 12, 16, 9, 32, tzinfo=IST)
     wide = [_bar(9, 15, 24000, 24500, 24000, 24400, 1000)]
-    wide_orb = compute_opening_range(wide, trading_date=t_day, cfg=cfg, now_ist=t_0930)
+    wide_orb = compute_opening_range(wide, trading_date=t_day, cfg=cfg, now_ist=t_0932)
     assert wide_orb is not None and wide_orb.filtered_out is True
     assert "RANGE_TOO_WIDE" in wide_orb.filter_reason
 
     tight = [_bar(9, 15, 24000, 24020, 24000, 24010, 1000)]
-    tight_orb = compute_opening_range(tight, trading_date=t_day, cfg=cfg, now_ist=t_0930)
+    tight_orb = compute_opening_range(tight, trading_date=t_day, cfg=cfg, now_ist=t_0932)
     assert tight_orb is not None and tight_orb.filtered_out is True
     assert "RANGE_TOO_NARROW" in tight_orb.filter_reason
 
@@ -308,3 +319,62 @@ def test_exits_trailing_sl_breakeven_target_option_sl_and_1515_square_off() -> N
         cfg=cfg,
     )
     assert sig_sq.should_exit is True and "1515_IST" in sig_sq.reason
+
+    # Intratrade unrealized loss pushing total day loss past daily_max_loss triggers immediate stop
+    sig_daily = evaluate_exit(
+        pos,
+        spot_ltp=24150.0,
+        option_ltp=140.0,  # -650 unrealized
+        now_ist=t_mid,
+        cfg=_cfg(daily_max_loss=-2000.0),
+        realized_pnl=-1500.0,  # -1500 + -650 = -2150 <= -2000
+    )
+    assert sig_daily.should_exit is True
+    assert sig_daily.reason == "DAILY_MAX_LOSS_INTRATRADE_STOP"
+
+
+def test_forming_candle_ignored_and_weak_wick_rejected() -> None:
+    cfg = _cfg(entry_mode="candle_close", buffer_pct=0.0005, min_close_strength=0.55)
+    orb = OpeningRange(
+        high=24120.0,
+        low=24020.0,
+        midpoint=24070.0,
+        width=100.0,
+        width_pct=0.415,
+        avg_volume=0.0,
+        candle_count=3,
+        computed_at="2026-12-16T09:30:00+05:30",
+    )
+    state = ORBState(
+        strategy_id="orb_sensex",
+        trading_date="2026-12-16",
+        underlying="SENSEX",
+        opening_range=orb,
+    )
+
+    # At 09:30:05 IST, the 09:30 bar is still forming -> MUST NOT enter or stamp candle_ts
+    forming_bar = [_bar(9, 30, 24110, 24160, 24105, 24155, 0.0)]
+    sig_forming = evaluate_entry(
+        forming_bar,
+        spot_ltp=24155.0,
+        opening_range=orb,
+        state=state,
+        cfg=cfg,
+        now_ist=datetime(2026, 12, 16, 9, 30, 5, tzinfo=IST),
+    )
+    assert sig_forming.action == "HOLD"
+    assert sig_forming.reason == "NO_CLOSED_POST_ORB_CANDLE_YET"
+    assert sig_forming.candle_ts is None
+
+    # At 09:35:00 IST, a long upper-wick rejection candle (close in lower 30%) is filtered out
+    wick_bar = [_bar(9, 30, 24120, 24250, 24110, 24145, 0.0)]  # (145-110)/(250-110)=0.25 < 0.55
+    sig_wick = evaluate_entry(
+        wick_bar,
+        spot_ltp=24145.0,
+        opening_range=orb,
+        state=state,
+        cfg=cfg,
+        now_ist=datetime(2026, 12, 16, 9, 35, 0, tzinfo=IST),
+    )
+    assert sig_wick.action == "HOLD"
+    assert "WEAK_BULLISH_CLOSE" in sig_wick.reason

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
 from app.brokers.groww_client import (
     GrowwBrokerClient,
     OptionContract,
+    OrderRejectedError,
     round_to_tick,
     select_option_contract_from_records,
 )
@@ -364,22 +366,44 @@ def test_runner_saves_position_if_protective_sl_fails_and_skips_exit_if_sl_fille
         clock=lambda: clock_ref[0],
     )
 
-    # Run until entry triggers (4th bar = 09:30 IST breakout)
+    # Run until entry triggers (4th bar = 09:30-09:35 IST breakout, closed at 09:35)
     for bar in candles[:4]:
-        clock_ref[0] = bar["timestamp"]
-        broker.set_clock(bar["timestamp"])
+        bar_close = bar["timestamp"] + timedelta(minutes=5)
+        clock_ref[0] = bar_close
+        broker.set_clock(bar_close)
         status = runner.run_tick()
 
     assert status.startswith("ENTERED:BUY_CE:")
+    # Verify entry used Marketable Limit (1.5% slippage cap) instead of raw MARKET
+    assert broker.orders[0]["order_type"] == "LIMIT"
+    assert broker.orders[0]["price"] is not None and broker.orders[0]["price"] > 150.0
     assert runner.state.open_position is not None
     assert runner.state.open_position.sl_order_id is None
     assert runner.state.trades_today == 1
 
-    # Now simulate a position that DID have an SL order already executed on the broker
+    # Now simulate a position with a resting SL order and verify TSL modifies broker SL
+    modified_calls: list[dict[str, Any]] = []
+    broker.modify_option_order = lambda **kw: modified_calls.append(kw) or {"status": "MODIFIED"}
+    runner.state.open_position.sl_order_id = "SL-LIVE-1"
+    # Move spot to trigger 1:1 TSL without hitting 1:2 target
+    runner.state.open_position.option_breakeven_trigger = 160.0
+    runner.state.open_position.option_target = 500.0
+    runner.state.open_position.spot_target = 99999.0
+    clock_ref[0] = candles[4]["timestamp"] + timedelta(minutes=5)
+    broker.set_clock(clock_ref[0])
+    runner.run_tick()
+    assert runner.state.open_position.trailing_sl_active is True
+    assert len(modified_calls) == 1
+    assert modified_calls[0]["order_id"] == "SL-LIVE-1"
+    assert modified_calls[0]["trigger_price"] == round_to_tick(
+        runner.state.open_position.entry_premium, 0.05
+    )
+
+    # Now verify already-executed broker SL prevents duplicate SELL exit order
     runner.state.open_position.sl_order_id = "SL-ALREADY-FILLED"
     orders_before_exit = len(broker.orders)
-    clock_ref[0] = candles[6]["timestamp"]
-    broker.set_clock(candles[6]["timestamp"])
+    clock_ref[0] = candles[6]["timestamp"] + timedelta(minutes=5)
+    broker.set_clock(clock_ref[0])
     runner._exit_open_position(
         current_dt=clock_ref[0],
         spot_ltp=79500.0,
@@ -389,3 +413,69 @@ def test_runner_saves_position_if_protective_sl_fails_and_skips_exit_if_sl_fille
     assert runner.state.open_position is None
     # No duplicate SELL order placed because broker reported SL order already EXECUTED
     assert len(broker.orders) == orders_before_exit
+
+
+def test_live_order_verifies_fill_price_and_raises_on_broker_rejection(tmp_path: Path) -> None:
+    class FillCheckClient:
+        def __init__(self, _token: str) -> None:
+            self.status_to_return = {"order_status": "EXECUTED", "average_fill_price": 344.25}
+
+        def get_user_profile(self) -> dict[str, Any]:
+            return {}
+
+        def place_order(self, **_kwargs: Any) -> dict[str, Any]:
+            return {"groww_order_id": "GRW-CHK-1", "order_status": "SUBMITTED"}
+
+        def get_order_status(self, **_kwargs: Any) -> dict[str, Any]:
+            return self.status_to_return
+
+    settings = Settings(
+        _env_file=None,
+        enable_live_orders=True,
+        data_dir=str(tmp_path),
+        groww_auth_mode="api_key",
+        groww_api_key="k",
+        groww_api_secret="s",
+    )
+    broker = GrowwBrokerClient(
+        settings,
+        token_provider=lambda **_: "tok",
+        client_factory=FillCheckClient,
+        sleep_fn=lambda _: None,
+    )
+    broker.authenticate()
+    contract = OptionContract(
+        trading_symbol="SENSEX26D1783500CE",
+        groww_symbol="BSE-SENSEX-17Dec26-83500-CE",
+        exchange="BSE",
+        segment="FNO",
+        underlying_symbol="SENSEX",
+        expiry_date="2026-12-17",
+        strike_price=83500.0,
+        option_type="CE",
+        lot_size=20,
+    )
+
+    filled = broker.place_option_order(
+        contract=contract,
+        transaction_type="BUY",
+        quantity=20,
+        reference_price=339.15,
+        order_type="LIMIT",
+        price=344.25,
+        verify_fill=True,
+    )
+    assert filled["filled_price"] == 344.25
+    assert filled["status"] == "EXECUTED"
+
+    broker._client.status_to_return = {"order_status": "REJECTED", "remark": "Insufficient margin"}
+    with pytest.raises(OrderRejectedError, match="Insufficient margin"):
+        broker.place_option_order(
+            contract=contract,
+            transaction_type="BUY",
+            quantity=20,
+            reference_price=339.15,
+            order_type="LIMIT",
+            price=344.25,
+            verify_fill=True,
+        )

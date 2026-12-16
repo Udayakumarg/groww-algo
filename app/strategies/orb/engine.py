@@ -176,18 +176,28 @@ def compute_opening_range(
     cfg: ORBConfig,
     now_ist: datetime,
 ) -> OpeningRange | None:
-    """Compute Opening Range [09:15, 09:15 + window_minutes) once the window ends."""
+    """Compute Opening Range [09:15, 09:15 + window_minutes) once all ORB bars close."""
+    now_local = now_ist.astimezone(IST)
     window_end = orb_end_time(cfg.window_minutes)
-    if now_ist.astimezone(IST).time() < window_end:
+    if now_local.time() < window_end:
         return None
 
+    interval = timedelta(minutes=cfg.candle_interval_min)
     orb_bars = [
         c
         for c in candles
         if c.timestamp.astimezone(IST).date() == trading_date
         and MARKET_OPEN_TIME <= c.timestamp.astimezone(IST).time() < window_end
+        and (c.timestamp.astimezone(IST) + interval) <= now_local
     ]
     if not orb_bars:
+        return None
+
+    expected_bars = max(1, cfg.window_minutes // max(1, cfg.candle_interval_min))
+    window_end_dt = datetime.combine(trading_date, window_end, tzinfo=IST)
+    # Wait up to 2 minutes past window_end for Groww to publish the final ORB bar
+    # so we never permanently lock an incomplete 10-minute range.
+    if len(orb_bars) < expected_bars and now_local < (window_end_dt + timedelta(minutes=2)):
         return None
 
     high = round(max(c.high for c in orb_bars), 2)
@@ -348,16 +358,20 @@ def evaluate_entry(
         )
 
     today = now_local.date()
+    interval = timedelta(minutes=cfg.candle_interval_min)
+    # Only evaluate COMPLETED post-ORB candles so an in-progress forming bar
+    # (e.g. 09:30:05 IST) can never trigger a premature fakeout or stamp last_evaluated_candle_ts.
     post_orb = [
         c
         for c in candles
         if c.timestamp.astimezone(IST).date() == today
         and c.timestamp.astimezone(IST).time() >= window_end
+        and (c.timestamp.astimezone(IST) + interval) <= now_local
     ]
     if not post_orb:
         return EntrySignal(
             action="HOLD",
-            reason="NO_POST_ORB_CANDLE_YET",
+            reason="NO_CLOSED_POST_ORB_CANDLE_YET",
             spot_price=round(spot_ltp, 2),
         )
 
@@ -372,14 +386,18 @@ def evaluate_entry(
         )
 
     # Require volume > volume_multiplier * avg_orb_volume when volume data exists.
-    # Spot index feeds (NIFTY / BANKNIFTY) often report volume == 0; bypass in that case.
+    # Spot index feeds (NIFTY / BANKNIFTY / SENSEX) report volume == 0; bypass in that case.
     vol_ratio: float | None = None
     volume_ok = True
     if cfg.volume_multiplier > 0 and opening_range.avg_volume > 0:
         vol_ratio = round(latest.volume / opening_range.avg_volume, 2)
         volume_ok = latest.volume > (opening_range.avg_volume * cfg.volume_multiplier)
 
-    if latest.close > opening_range.high:
+    long_trigger = round(opening_range.high * (1.0 + cfg.buffer_pct), 2)
+    short_trigger = round(opening_range.low * (1.0 - cfg.buffer_pct), 2)
+    bar_range = max(latest.high - latest.low, 0.0)
+
+    if latest.close > long_trigger:
         if state.long_trades_today >= 1:
             return EntrySignal(
                 action="HOLD",
@@ -396,6 +414,16 @@ def evaluate_entry(
                 candle_ts=candle_ts,
                 volume_ratio=vol_ratio,
             )
+        if cfg.min_close_strength > 0 and bar_range > 0:
+            close_pos = (latest.close - latest.low) / bar_range
+            if close_pos < cfg.min_close_strength:
+                return EntrySignal(
+                    action="HOLD",
+                    reason=f"WEAK_BULLISH_CLOSE({close_pos:.2f}<{cfg.min_close_strength:.2f})",
+                    spot_price=latest.close,
+                    candle_ts=candle_ts,
+                    volume_ratio=vol_ratio,
+                )
         spot_sl, be, tgt = _compute_spot_levels(
             direction="LONG",
             entry_spot=latest.close,
@@ -413,7 +441,7 @@ def evaluate_entry(
             volume_ratio=vol_ratio,
         )
 
-    if latest.close < opening_range.low:
+    if latest.close < short_trigger:
         if state.short_trades_today >= 1:
             return EntrySignal(
                 action="HOLD",
@@ -430,6 +458,16 @@ def evaluate_entry(
                 candle_ts=candle_ts,
                 volume_ratio=vol_ratio,
             )
+        if cfg.min_close_strength > 0 and bar_range > 0:
+            close_pos = (latest.high - latest.close) / bar_range
+            if close_pos < cfg.min_close_strength:
+                return EntrySignal(
+                    action="HOLD",
+                    reason=f"WEAK_BEARISH_CLOSE({close_pos:.2f}<{cfg.min_close_strength:.2f})",
+                    spot_price=latest.close,
+                    candle_ts=candle_ts,
+                    volume_ratio=vol_ratio,
+                )
         spot_sl, be, tgt = _compute_spot_levels(
             direction="SHORT",
             entry_spot=latest.close,
@@ -463,8 +501,9 @@ def evaluate_exit(
     option_ltp: float,
     now_ist: datetime,
     cfg: ORBConfig,
+    realized_pnl: float = 0.0,
 ) -> ExitSignal:
-    """Evaluate 15:15 IST square-off, 1:1 breakeven TSL, option/spot SL, and 1:2 TP."""
+    """Evaluate 15:15 IST square-off, intratrade max loss, 1:1 TSL, option/spot SL, and 1:2 TP."""
     now_local = now_ist.astimezone(IST)
     square_off = parse_hhmm(cfg.square_off_time, time(15, 15))
 
@@ -472,6 +511,13 @@ def evaluate_exit(
         return ExitSignal(
             should_exit=True,
             reason=f"HARD_SQUARE_OFF_{square_off.strftime('%H%M')}_IST",
+        )
+
+    unrealized_pnl = calculate_option_pnl(position, option_ltp)
+    if (realized_pnl + unrealized_pnl) <= cfg.daily_max_loss:
+        return ExitSignal(
+            should_exit=True,
+            reason="DAILY_MAX_LOSS_INTRATRADE_STOP",
         )
 
     tsl_activated = False

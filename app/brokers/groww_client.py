@@ -58,6 +58,10 @@ class MarketDataAccessError(RuntimeError):
     """Raised when Groww live/historical market data access is forbidden or unavailable."""
 
 
+class OrderRejectedError(RuntimeError):
+    """Raised when Groww rejects, cancels, or fails an order submission."""
+
+
 @dataclass(frozen=True)
 class OptionContract:
     trading_symbol: str
@@ -407,6 +411,7 @@ class GrowwBrokerClient:
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",
+        verify_fill: bool = False,
     ) -> dict[str, Any]:
         """Submit an option order, strictly blocked in paper mode (ENABLE_LIVE_ORDERS=false)."""
         tx = transaction_type.upper()
@@ -443,7 +448,8 @@ class GrowwBrokerClient:
                 reason,
                 order_id,
             )
-            status = "PAPER_FILLED" if order_type == GrowwAPI.ORDER_TYPE_MARKET else "PAPER_OPEN"
+            is_fill = order_type in (GrowwAPI.ORDER_TYPE_MARKET, GrowwAPI.ORDER_TYPE_LIMIT)
+            status = "PAPER_FILLED" if is_fill else "PAPER_OPEN"
             return {
                 "order_id": order_id,
                 "order_reference_id": ref_id,
@@ -480,13 +486,94 @@ class GrowwBrokerClient:
             timeout=15,
         )
         order_id = str(resp.get("groww_order_id") or resp.get("order_id") or ref_id)
+        order_status = str(resp.get("order_status", "SUBMITTED")).upper()
+        filled_price = round(float(reference_price), 2)
+
+        if order_status in ("REJECTED", "CANCELLED", "FAILED"):
+            remark = str(resp.get("remark") or resp.get("rejection_reason") or order_status)
+            raise OrderRejectedError(
+                f"Groww {order_status} order {order_id} ({contract.trading_symbol}): {remark}"
+            )
+
+        if verify_fill and hasattr(client, "get_order_status"):
+            for attempt in range(3):
+                try:
+                    st = client.get_order_status(
+                        segment=contract.segment,
+                        groww_order_id=order_id,
+                        timeout=10,
+                    )
+                except Exception as exc:
+                    logger.warning("Order status poll failed for %s: %s", order_id, exc)
+                    break
+                polled_status = str(st.get("order_status") or st.get("status") or "").upper()
+                if polled_status:
+                    order_status = polled_status
+                if order_status in ("REJECTED", "CANCELLED", "FAILED"):
+                    remark = str(st.get("remark") or st.get("rejection_reason") or order_status)
+                    raise OrderRejectedError(
+                        f"Groww {order_status} order {order_id} "
+                        f"({contract.trading_symbol}): {remark}"
+                    )
+                avg_px = st.get("average_fill_price") or st.get("filled_price")
+                if avg_px and float(avg_px) > 0:
+                    filled_price = round(float(avg_px), 2)
+                if order_status in ("EXECUTED", "COMPLETE", "COMPLETED", "FILLED"):
+                    break
+                if attempt < 2:
+                    self._sleep_fn(0.35)
+
         return {
             "order_id": order_id,
             "order_reference_id": ref_id,
-            "status": str(resp.get("order_status", "SUBMITTED")),
-            "filled_price": round(float(reference_price), 2),
+            "status": order_status,
+            "filled_price": filled_price,
             "paper": False,
         }
+
+    def modify_option_order(
+        self,
+        *,
+        order_id: str,
+        quantity: int,
+        order_type: str = GrowwAPI.ORDER_TYPE_STOP_LOSS,
+        price: float | None = None,
+        trigger_price: float | None = None,
+        segment: str = GrowwAPI.SEGMENT_FNO,
+        tick_size: float = 0.05,
+    ) -> dict[str, Any]:
+        """Modify a resting protective SL order (e.g., move to breakeven on 1:1 TSL)."""
+        resolved_price = round_to_tick(price, tick_size) if price is not None else None
+        resolved_trigger = (
+            round_to_tick(trigger_price, tick_size) if trigger_price is not None else None
+        )
+        if not is_live_orders_enabled(self._settings) or order_id.startswith("PAPER-"):
+            logger.info(
+                "[PAPER] Modified protective order %s -> trigger=%s, price=%s",
+                order_id,
+                resolved_trigger,
+                resolved_price,
+            )
+            return {
+                "order_id": order_id,
+                "status": "PAPER_MODIFIED",
+                "trigger_price": resolved_trigger,
+                "price": resolved_price,
+                "paper": True,
+            }
+        client = self._require_client()
+        return _retry_with_backoff(
+            lambda: client.modify_order(
+                order_type=order_type,
+                segment=segment,
+                groww_order_id=order_id,
+                quantity=int(quantity),
+                price=resolved_price,
+                trigger_price=resolved_trigger,
+                timeout=15,
+            ),
+            sleep_fn=self._sleep_fn,
+        )
 
     def get_order_status(
         self, *, order_id: str, segment: str = GrowwAPI.SEGMENT_FNO

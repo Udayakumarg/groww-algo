@@ -83,6 +83,7 @@ class OptionsBrokerAdapter(Protocol):
         trigger_price: float | None = None,
         product: str | None = None,
         reason: str = "",
+        verify_fill: bool = False,
     ) -> dict[str, Any]: ...
 
     def cancel_option_order(
