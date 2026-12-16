@@ -65,7 +65,7 @@ DEFAULT_MOCK_LOT_SIZES: dict[str, int] = {
     "BANKNIFTY": 30,
     "FINNIFTY": 65,
     "MIDCPNIFTY": 120,
-    "SENSEX": 25,
+    "SENSEX": 20,
 }
 
 DEFAULT_STRIKE_STEPS: dict[str, float] = {

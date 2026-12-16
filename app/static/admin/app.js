@@ -11,7 +11,7 @@
         BANKNIFTY: 30,
         FINNIFTY: 65,
         MIDCPNIFTY: 120,
-        SENSEX: 25,
+        SENSEX: 20,
     };
 
     const VIEW_META = {
@@ -37,7 +37,7 @@
         {
             id: "orb_nifty",
             strategy: "orb",
-            enabled: true,
+            enabled: false,
             index: "NIFTY",
             exchange: "NSE",
             product: "MIS",

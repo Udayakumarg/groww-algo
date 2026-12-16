@@ -185,19 +185,19 @@ def test_full_day_nifty_and_banknifty_simulations() -> None:
         enabled=True,
         index="SENSEX",
         exchange="BSE",
-        lots=2,
+        lots=1,
     )
     sx_res = run_orb_simulation(sx_entry, settings)
     assert sx_res["index"] == "SENSEX"
     assert sx_res["trades_today"] == 2
-    assert sx_res["trade_history"][0]["quantity"] == 50  # 2 lots * 25
+    assert sx_res["trade_history"][0]["quantity"] == 20  # 1 lot * 20
     assert sx_res["trade_history"][0]["trading_symbol"].startswith("SENSEX")
 
 
 def test_simulate_strategies_runs_enabled_only_by_default() -> None:
     results = simulate_strategies(Settings(_env_file=None))
-    # Default config/strategies.json enables orb_nifty and orb_sensex, disables orb_banknifty
-    assert [r["strategy_id"] for r in results] == ["orb_nifty", "orb_sensex"]
+    # Default config/strategies.json enables orb_sensex only (1 lot = 20 qty)
+    assert [r["strategy_id"] for r in results] == ["orb_sensex"]
 
 
 def test_multi_strategy_fastapi_routes(tmp_path: Path) -> None:
