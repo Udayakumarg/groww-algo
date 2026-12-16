@@ -3,8 +3,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine
@@ -55,6 +55,14 @@ def create_app(
         version="0.3.0",
         description="Groww Trading API foundation + multi-strategy engine & lightweight Admin UI.",
     )
+
+    @application.middleware("http")
+    async def no_cache_admin_assets(request: Request, call_next: Callable[..., Any]) -> Response:
+        response: Response = await call_next(request)
+        if request.url.path.startswith("/admin") or request.url.path.startswith("/runtime"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+        return response
 
     @application.get("/health/live", tags=["health"])
     def liveness() -> dict[str, str]:

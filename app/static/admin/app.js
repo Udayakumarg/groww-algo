@@ -73,7 +73,7 @@
         { key: "trailing_sl_breakeven", name: "1:1 Breakeven Trailing SL", cat: "Risk", tag: "CORE", enabled: true, desc: "Moves SL to entry cost once 1:1 R:R is reached.", warn: "Winning breakouts will not auto-trail to breakeven." },
         { key: "opening_range_filter", name: "Range Width Filter (0.2%–1.5%)", cat: "Signal", tag: "CORE", enabled: true, desc: "Skips exhausted wide gaps (>1.5%) and narrow chop (<0.2%).", warn: "Allows entries on choppy or gap-exhausted opens." },
         { key: "volume_confirmation", name: "1.5x ORB Volume Filter", cat: "Signal", tag: "CORE", enabled: true, desc: "Requires 1.5x ORB volume (auto-bypassed when index spot reports 0 volume).", warn: "Accepts breakouts without volume expansion." },
-        { key: "broker_side_sl_order", name: "Exchange SL-M Protection", cat: "Safety", tag: "PROD", enabled: true, desc: "Places broker-side SL-M immediately after option entry.", warn: "Positions rely only on polling ticks if VPS drops." },
+        { key: "broker_side_sl_order", name: "Exchange SL-Limit Protection", cat: "Safety", tag: "PROD", enabled: true, desc: "Places tick-rounded broker-side SL-Limit immediately after option entry.", warn: "Positions rely only on polling ticks if VPS drops." },
         { key: "hard_1515_square_off", name: "Hard 15:15 IST Square-Off", cat: "Safety", tag: "PROD", enabled: true, desc: "Exits open MIS positions before 15:20 broker auto-square-off.", warn: "Risks broker auto-square-off charges at 15:20 IST." },
     ];
 
@@ -171,7 +171,15 @@
     const Api = {
         enabled: () => location.protocol === "http:" || location.protocol === "https:",
         async req(url, opts = {}) {
-            const r = await fetch(url, { headers: { "Content-Type": "application/json", ...(opts.headers || {}) }, ...opts });
+            const r = await fetch(url, {
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+                ...opts,
+            });
+            const ct = (r.headers.get("content-type") || "").toLowerCase();
+            if (r.redirected && !ct.includes("application/json")) {
+                throw new Error("Session expired — refresh the page to re-authenticate.");
+            }
             const data = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || r.statusText));
             return data;
@@ -670,17 +678,27 @@
             `,
             onMount() {
                 const inp = document.getElementById("liveConfirmInput");
+                const btn = document.getElementById("confirmLiveBtn");
                 inp.focus();
-                document.getElementById("confirmLiveBtn").addEventListener("click", async () => {
+                const submitLive = async () => {
                     if (inp.value.trim().toUpperCase() !== "LIVE") {
                         document.getElementById("liveConfirmErr").textContent = "Please type LIVE exactly.";
                         return;
                     }
+                    btn.disabled = true;
                     try {
                         await switchLiveMode(true, "LIVE");
                         Modal.close();
                     } catch (e) {
                         document.getElementById("liveConfirmErr").textContent = e.message;
+                        btn.disabled = false;
+                    }
+                };
+                btn.addEventListener("click", submitLive);
+                inp.addEventListener("keydown", (ev) => {
+                    if (ev.key === "Enter") {
+                        ev.preventDefault();
+                        submitLive();
                     }
                 });
             },
